@@ -14,14 +14,19 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QFrame, QButt
     QStackedWidget, QLineEdit, QProgressBar, QFileDialog, QMessageBox, QDialog)
 
 import archive_engine as archive
+import native_gpm
 import transfer
 import updater
 import profile_bundle
 import rar_bundle
 from app_version import VERSION
 from gpm_api import discover
+from native_panel import NativePanel
 from theme import icon, STYLE, ACCENT, DropDown
 from widgets import Grid, Entry, Settings, Notes, label, hbox, vbox, btn, pick_dir, pretty_bytes
+
+
+NATIVE = 2  # Preserve legacy page numbers used by the saved out0/out1 settings.
 
 
 def select_in_explorer(path):
@@ -207,7 +212,7 @@ class MainWindow(QMainWindow):
         col.setContentsMargins(18,8 if compact else 14,18,7)
         brand=label()
         brand.setPixmap(icon('box').pixmap(35,35))
-        self.indicator=label('Đang dò GPM…','offline')
+        self.indicator=label('Chưa kết nối API','offline')
         self.reload=btn('Tải lại',self.connect_gpm,'reload')
         self.reload.setToolTip('Kết nối lại và tải danh sách profile (F5)')
         self.settings=btn('Thiết lập',self.configure,'settings')
@@ -217,15 +222,16 @@ class MainWindow(QMainWindow):
         help_btn.setFixedWidth(36)
         col.addLayout(hbox(brand,label('GPM Transfer','title'),self.indicator,1,self.reload,self.settings,help_btn,gap=9))
         self.tabs = QButtonGroup(self)
-        self.tabpack=btn('Nén dữ liệu',lambda:self.switch(0),'pack','tab')
-        self.tabunpack=btn('Giải nén',lambda:self.switch(1),'unpack','tab')
-        for n,b in enumerate((self.tabpack,self.tabunpack)):
+        self.tabnative=btn('Chuyển bằng GPM',lambda:self.switch(NATIVE),'box','tab')
+        self.tabpack=btn('Nén dấu trang',lambda:self.switch(0),'pack','tab')
+        self.tabunpack=btn('Mở gói cũ',lambda:self.switch(1),'unpack','tab')
+        for n,b in enumerate((self.tabpack,self.tabunpack,self.tabnative)):
             self.tabs.addButton(b,n)
             b.setCheckable(True)
-        self.tabpack.setChecked(True)
+        self.tabnative.setChecked(True)
         self.storage=label('','dim')
         self.storage.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.storage.setMaximumWidth(285)
+        self.storage.setMaximumWidth(240)
         self.storage.setMinimumWidth(0)
         self.format_box = DropDown()
         self.format_box.addItem('Gộp 1 tệp RAR', 'rar')
@@ -239,7 +245,7 @@ class MainWindow(QMainWindow):
         self.format_box.currentIndexChanged.connect(self.update_ui)
         tabs_frame=QFrame()
         tabs_frame.setObjectName('tabs')
-        tabs_row=hbox(self.tabpack,self.tabunpack,gap=2)
+        tabs_row=hbox(self.tabnative,self.tabpack,self.tabunpack,gap=2)
         tabs_row.setContentsMargins(3,3,3,3)
         tabs_frame.setLayout(tabs_row)
         col.addLayout(hbox(tabs_frame, 1, self.storage, self.format_box, gap=8))
@@ -275,7 +281,7 @@ class MainWindow(QMainWindow):
         self.mode.setAccessibleName('Cách giải nén')
         self.mode.activated.connect(self.choose_mode)
         self.mode.currentIndexChanged.connect(self.update_ui)
-        self.controls=[self.tabpack,self.tabunpack,self.search,self.group,self.reload,self.settings,
+        self.controls=[self.tabnative,self.tabpack,self.tabunpack,self.search,self.group,self.reload,self.settings,
                        self.add_btn,self.remove_btn,self.clear_files,self.mode,self.format_box]
         self.empty_titles=[]
         self.empty_texts=[]
@@ -327,6 +333,12 @@ class MainWindow(QMainWindow):
             stack.setCurrentIndex(1)
             self.stacks.append(stack)
             table.changed.connect(self.update_ui)
+        self.native = NativePanel()
+        self.native.export_btn.clicked.connect(lambda: self.request_native('export'))
+        self.native.import_btn.clicked.connect(lambda: self.request_native('import'))
+        self.controls.extend([self.native.export_btn, self.native.import_btn])
+        self.pages.addWidget(self.native)
+        self.pages.setCurrentIndex(NATIVE)
         self.place=label('Nơi lưu','strong')
         self.path=QLineEdit()
         self.place.setBuddy(self.path)
@@ -378,7 +390,8 @@ class MainWindow(QMainWindow):
         self.update_btn.setFixedHeight(26)
         self.update_btn.setStyleSheet('min-height:24px')
         self.update_idle()
-        col.addLayout(hbox((self.message,1),self.details,self.update_btn,gap=5))
+        self.native_note = label('GPM-Login v4   ·   Chuyển nguyên tệp ZIP, không cần giải nén trước.', 'dim')
+        col.addLayout(hbox((self.native_note,1),(self.message,1),self.details,self.update_btn,gap=5))
         docs=Path(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation) or Path.home())
         self.paths=[self.prefs.value('out'+str(n),str(docs/'GPM Transfer'/sub),str) for n,sub in enumerate(('Packages','Profiles'))]
         self.path.setText(self.paths[0])
@@ -391,7 +404,6 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence('F1'),self,activated=self.help)
         QShortcut(QKeySequence('Ctrl+F'),self,activated=self.focus_search)
         if start:
-            QTimer.singleShot(0,self.connect_gpm)
             self.check_updates()
 
     def resizeEvent(self, event):
@@ -400,7 +412,7 @@ class MainWindow(QMainWindow):
             self.update_storage()
 
     def update_storage(self):
-        show = self.width() >= 900 or self.pages.currentIndex() == 1
+        show = self.pages.currentIndex() == 1 or (self.pages.currentIndex() == 0 and self.width() >= 930)
         self.storage.setVisible(show)
         root = self.state.root if self.state else None
         self.storage.setToolTip(str(root) if root else '')
@@ -540,10 +552,21 @@ class MainWindow(QMainWindow):
 
     @property
     def table(self):
-        return self.unpack if self.pages.currentIndex() else self.pack
+        return self.unpack if self.pages.currentIndex() == 1 else self.pack
 
     def action(self):
+        if self.pages.currentIndex() == NATIVE:
+            return 'native'
         return self.mode.currentData() if self.pages.currentIndex() else 'pack'
+
+    def request_native(self, action):
+        if self.worker or self.action() != 'native':
+            return
+        self.native.set_message('Đang chuyển sang GPM-Login…')
+        self.job(lambda w: native_gpm.request_dialog(action),
+                 lambda result: self.native.set_message(*result),
+                 lambda error: self.native.set_message('Hãy kiểm tra cửa sổ GPM-Login và thử lại.', True),
+                 can_cancel=False)
 
     def focus_search(self):
         if not self.worker:
@@ -551,15 +574,17 @@ class MainWindow(QMainWindow):
             self.search.setFocus()
             self.search.selectAll()
 
-    def switch(self, n):
+    def switch(self, n, *, load=True):
         if self.worker:
             return
         self.pages.setCurrentIndex(n)
         self.tabs.button(n).setChecked(True)
         self.update_ui()
+        if n == 0 and load and self.state is None:
+            self.connect_gpm()
 
     def path_changed(self):
-        if not self.initializing and self.action() != 'gpm' and not self.path.isReadOnly():
+        if not self.initializing and self.action() in ('pack','unpack') and not self.path.isReadOnly():
             self.paths[self.pages.currentIndex()]=self.path.text().strip()
             self.go.setEnabled(not self.worker and bool(self.table.selected()) and bool(self.path.text().strip()))
 
@@ -568,6 +593,17 @@ class MainWindow(QMainWindow):
             return
         n=self.pages.currentIndex()
         a=self.action()
+        native = n == NATIVE
+        self.native_note.setVisible(native)
+        for item in (self.indicator, self.reload, self.place, self.path, self.open_btn,
+                     self.count, self.details, self.message, self.progress):
+            item.setVisible(not native)
+        self.update_storage()
+        if native:
+            for item in (self.pick, self.go, self.stop_btn, self.hint, self.package_bar, self.format_box):
+                item.hide()
+            return
+        self.go.setVisible(self.stop_btn.isHidden())
         to_gpm=a=='gpm'
         linked=bool(self.state and self.state.root)
         busy=self.worker is not None
@@ -586,7 +622,6 @@ class MainWindow(QMainWindow):
         show_package = n == 0 and self.last_package is not None and not busy and not selected
         self.package_bar.setVisible(show_package)
         self.hint.setVisible(not show_package)
-        self.update_storage()
         self.go.setText({'pack':'  Nén đã chọn','unpack':'  Giải nén','gpm':'  Tạo trong GPM'}[a])
         self.go.setIcon(icon('pack' if not n else 'unpack','#0d2d27'))
         self.place.setText({'pack':'Nơi lưu','unpack':'Giải nén vào','gpm':'Dữ liệu GPM'}[a])
@@ -608,7 +643,7 @@ class MainWindow(QMainWindow):
         self.clear_files.setEnabled(not busy and bool(self.unpack.entries))
         self.hint.setText({
             'pack':'Chỉ nén dấu trang, từ điển và thông tin cơ bản. Để chuyển profile, dùng Export profiles và Import trong GPM-Login.',
-            'unpack':'Chế độ này chỉ lưu ra thư mục riêng. Để hiện trong GPM, chọn “Tạo profile mới trong GPM”.',
+            'unpack':'Chỉ dành cho gói của GPM Transfer. Với ZIP do GPM xuất, chọn “Chuyển bằng GPM” rồi “Nhập bằng GPM”.',
             'gpm':('GPM sẽ cấp thư mục cho từng profile mới. Tên trùng được thêm số. Hãy đặt lại proxy và đăng nhập.'
                    if linked else 'Hãy mở GPM-Login rồi bấm Tải lại. Nếu cần, chọn thư mục lưu profile trong Thiết lập.')
         }[a])
@@ -638,6 +673,10 @@ class MainWindow(QMainWindow):
             self.root=dialog.root.text().strip()
             self.prefs.setValue('port',self.port)
             self.prefs.setValue('root',self.root)
+            if self.action() == 'native':
+                self.state = None
+                self.pack.populate([])
+                self.set_badge(False, 'Chưa kết nối API')
             self.connect_gpm()
 
     def help(self):
@@ -648,6 +687,9 @@ class MainWindow(QMainWindow):
         Notes(self,'Kết quả gần nhất','\n\n'.join(self.report)).exec()
 
     def say(self, text):
+        if self.action() == 'native':
+            self.native.set_message(text)
+            return
         self.message.setToolTip(text)
         self.message.setText(self.message.fontMetrics().elidedText(text,Qt.ElideMiddle,max(150,self.width()-340)))
 
@@ -718,7 +760,7 @@ class MainWindow(QMainWindow):
             self.say('Đang dừng an toàn…')
 
     def connect_gpm(self):
-        if self.worker:
+        if self.worker or self.action() == 'native':
             return
         self.indicator.setText('Đang kết nối…')
         self.say('Đang tìm API và thư mục GPM…')
@@ -747,8 +789,8 @@ class MainWindow(QMainWindow):
     def loaded(self,result):
         self.state,statuses=result
         s=self.state
-        if not self.mode_chosen:
-            self.mode.setCurrentIndex(1 if s.root else 0)
+        if not s.root or not self.mode_chosen:
+            self.mode.setCurrentIndex(0)
         self.set_badge(True,f'●  GPM kết nối   ·   {s.port}')
         previous={e.key for e in self.pack.selected()}
         current=self.group.currentData()
@@ -779,7 +821,7 @@ class MainWindow(QMainWindow):
         self.filter()
         self.empty_titles[0].setText('Chưa có profile trong GPM' if not entries else 'Không có kết quả')
         if not entries:
-            self.empty_texts[0].setText('Bạn có thể dùng tab Giải nén để đưa profile từ máy khác vào GPM.')
+            self.empty_texts[0].setText('Để nhập ZIP của GPM-Login, mở mục “Chuyển bằng GPM”.')
         found=sum(bool(v[0]) for v in statuses.values())
         if s.root:
             ready_count = sum(e.enabled for e in entries)
@@ -826,10 +868,17 @@ class MainWindow(QMainWindow):
         self.say('Đã xóa danh sách. Tệp nén trên đĩa vẫn còn.')
 
     def dragEnterEvent(self, event):
+        if self.action() == 'native':
+            self.native.set_message('ZIP của GPM-Login mở bằng “Nhập bằng GPM”. Với gói của GPM Transfer, chọn “Mở gói cũ”.')
+            event.ignore()
+            return
         if not self.worker and any(u.isLocalFile() and u.toLocalFile().lower().endswith(('.zip','.rar')) for u in event.mimeData().urls()):
             event.acceptProposedAction()
 
     def dropEvent(self,event):
+        if self.action() == 'native':
+            event.ignore()
+            return
         if not self.worker:
             paths=[Path(u.toLocalFile()) for u in event.mimeData().urls() if u.isLocalFile() and u.toLocalFile().lower().endswith(('.zip','.rar'))]
             self.add_files(paths)
@@ -863,6 +912,8 @@ class MainWindow(QMainWindow):
         return box.clickedButton()==yes
 
     def run_selected(self):
+        if self.action() == 'native':
+            return
         entries=self.table.selected()
         if not entries or self.worker:
             return
@@ -948,21 +999,24 @@ def self_test():
         window = MainWindow(start=False, prefs=prefs)
         window.show()
         app.processEvents()
+        valid = window.action() == 'native' and window.native.export_btn.isVisible() and window.native.import_btn.isVisible()
         window.switch(1)
         app.processEvents()
-        valid = not window.grab().isNull() and window.pages.currentIndex() == 1
-        for filename in ('HUONG_DAN.txt', 'THIRD_PARTY_NOTICES.txt', 'UpdateHelper.exe'):
+        valid = valid and not window.grab().isNull() and window.pages.currentIndex() == 1
+        for filename in ('HUONG_DAN.txt', 'THIRD_PARTY_NOTICES.txt', 'UpdateHelper.exe', 'GpmBridge.exe'):
             if getattr(sys, 'frozen', False) and not Path(__file__).with_name(filename).is_file():
                 return 2
         if not Path(updater.certifi.where()).is_file():
             return 3
+        if getattr(sys, 'frozen', False) and not native_gpm.bridge_self_test():
+            return 5
         # Check the local archive and result controls without touching the clipboard.
         root = Path(sandbox)
         source = root / 'sample'
         source.mkdir()
         (source / 'Bookmarks').write_bytes(b'GPM Transfer self-test')
         package = archive.pack(source, root / 'out', {'name':'Example'}, lambda *_: None, lambda: False)
-        window.switch(0)
+        window.switch(0, load=False)
         window.finished_transfer((1, 0, 1, ['Example'], package))
         app.processEvents()
         valid = valid and window.copy_btn.isVisible() and window.reveal_btn.isVisible()

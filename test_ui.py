@@ -53,7 +53,7 @@ class UITest(unittest.TestCase):
         self.warn = self.enterContext(patch.object(self.win, 'warn'))
         self.addCleanup(self.win.close)
         self.win.show()
-        self.win.connect_gpm()
+        self.win.tabpack.click()
         self.wait_idle()
 
     def wait_idle(self):
@@ -122,6 +122,9 @@ class UITest(unittest.TestCase):
             self.assertIn('Ctrl+V', w.message.text())
         w.tabunpack.click()
         self.assertFalse(w.package_bar.isVisible())
+        self.assertEqual(w.action(), 'unpack')
+        w.mode.setCurrentIndex(w.mode.findData('gpm'))
+        w.mode.activated.emit(w.mode.currentIndex())
         self.assertEqual(w.action(), 'gpm')
         self.screenshot(kind+'-empty')
         w.add_files([package, package])
@@ -195,6 +198,8 @@ class UITest(unittest.TestCase):
         self.assertEqual(archive.inspect_zip(old)['files'], 0)
         w.add_files([old])
         self.wait_idle()
+        self.assertEqual(w.action(), 'unpack')
+        w.mode.setCurrentIndex(w.mode.findData('gpm'))
         self.assertEqual(w.action(), 'gpm')
         self.assertEqual(w.unpack.rowCount(), 1)
         self.assertTrue(w.unpack.isVisible())
@@ -310,6 +315,8 @@ class UITest(unittest.TestCase):
         w.add_files([w.last_package])
         self.wait_idle()
         w.unpack.toggle(0)
+        self.assertEqual(w.action(), 'unpack')
+        w.mode.setCurrentIndex(w.mode.findData('gpm'))
         self.assertEqual(w.action(), 'gpm')
         self.confirm.return_value = True
         restore = self.restore.return_value.restore

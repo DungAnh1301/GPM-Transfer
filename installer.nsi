@@ -18,7 +18,7 @@ SetFont "Segoe UI" 9
 !define MUI_WELCOMEFINISHPAGE_BITMAP "build\windows\Wizard.bmp"
 !define MUI_WELCOMEFINISHPAGE_BITMAP_STRETCH "AspectFitHeight"
 !define MUI_WELCOMEPAGE_TITLE "Cài đặt GPM Transfer"
-!define MUI_WELCOMEPAGE_TEXT "Chuyển dấu trang và từ điển của profile GPM trên Windows.$\r$\n$\r$\nỨng dụng sẽ được cài cho tài khoản của bạn, kèm lối tắt trên Desktop và trong menu Start.$\r$\n$\r$\nNếu GPM Transfer đang chạy, hãy đóng ứng dụng trước khi cài đặt."
+!define MUI_WELCOMEPAGE_TEXT "Dùng GPM-Login v4 để xuất và nhập profile. Bạn cũng có thể nén dấu trang hoặc mở gói cũ của GPM Transfer.$\r$\n$\r$\nBộ cài sẽ tạo lối tắt trên Desktop và trong menu Start cho tài khoản của bạn.$\r$\n$\r$\nHãy đóng GPM Transfer trước khi cài đặt."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "Đã cài GPM Transfer"

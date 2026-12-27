@@ -40,6 +40,21 @@ try {
     & $csc /nologo /optimize+ /target:winexe /platform:x64 /codepage:65001 /utf8output /out:build\windows\UpdateHelper.exe UpdateHelper.cs
     if ($LASTEXITCODE -ne 0) { throw 'Could not compile UpdateHelper.cs.' }
 
+    $framework = Split-Path -Parent $csc
+    $bridgeReferences = @(
+        "/reference:$framework\System.dll"
+        "/reference:$framework\System.Core.dll"
+        "/reference:$framework\WPF\UIAutomationClient.dll"
+        "/reference:$framework\WPF\UIAutomationTypes.dll"
+        "/reference:$framework\WPF\WindowsBase.dll"
+    )
+    & $csc /nologo /optimize+ /target:winexe /platform:x64 /codepage:65001 /utf8output @bridgeReferences /out:build\windows\GpmBridge.exe GpmBridge.cs
+    if ($LASTEXITCODE -ne 0) { throw 'Could not compile GpmBridge.cs.' }
+    & $csc /nologo /platform:x64 /codepage:65001 /utf8output @bridgeReferences /main:GpmBridgeTests /out:build/windows/GpmBridgeTests.exe GpmBridge.cs GpmBridgeTests.cs
+    if ($LASTEXITCODE -ne 0) { throw 'Could not compile the GPM toolbar tests.' }
+    & ./build/windows/GpmBridgeTests.exe
+    if ($LASTEXITCODE -ne 0) { throw 'GPM toolbar tests failed.' }
+
     $out = (New-Item -ItemType Directory -Force -Path $OutputDir).FullName
     python -X utf8 -m PyInstaller --noconfirm --log-level WARN --distpath $out GPM-Transfer.spec
     if ($LASTEXITCODE -ne 0) { throw 'Could not package GPM Transfer.' }

@@ -1,73 +1,67 @@
-GPM Transfer 1.2.1  |  Chuyển dấu trang và từ điển bằng một tệp RAR hoặc ZIP
+GPM Transfer 1.3.0  |  Chuyển profile bằng GPM-Login v4
 
-ĐỂ CHUYỂN PROFILE BẰNG GPM-LOGIN 4.3
+CHUYỂN BẰNG GPM
 
-Trong GPM-Login, chọn profile trên máy gửi rồi bấm “Export profiles”.
-Chuyển tệp đó qua kênh riêng. Trên máy nhận, bấm “Import” trong GPM-Login.
-Thử một profile trước và giữ bản gốc cho đến khi kiểm tra xong.
+Trên mỗi máy, mở mục “Profiles” trong GPM-Login v4. Đặt GPM-Login và
+GPM Transfer trên cùng một màn hình nền Windows. GPM Transfer mở sẵn thẻ
+“Chuyển bằng GPM”. Thẻ này không quét thư mục profile hay gọi API GPM.
 
-GPM Transfer chỉ chuyển dấu trang, từ điển và thông tin cơ bản. Khi nhập vào
-GPM, ứng dụng tạo profile mới và bạn cần đăng nhập lại.
+1. Trên máy gửi, bấm “Xuất bằng GPM”.
+   • Nếu chưa chọn profile, cửa sổ GPM-Login hiện lên. Chọn các profile
+     cần chuyển rồi bấm “Export profiles” trong GPM-Login.
+   • Nếu đã chọn profile trong GPM-Login, GPM Transfer yêu cầu GPM-Login
+     mở ngay chức năng “Export profiles”.
+   Chọn nơi lưu trong GPM-Login. GPM-Login v4 bỏ qua bộ nhớ đệm và gộp
+   các profile đã chọn vào một tệp ZIP.
 
-KHI THẤY 0 B
+2. Chuyển nguyên tệp ZIP qua USB hoặc kênh riêng. Không cần giải nén hay
+   nén lại. Chỉ mở tệp từ nguồn tin cậy.
 
-• “Không có tệp phù hợp” nghĩa là tool đã tìm thấy thư mục nhưng không có
-  dấu trang hoặc từ điển có dữ liệu để chuyển. Bấm “Tải lại” sau khi bổ sung.
-• “Chỉ có thông tin” nghĩa là gói cũ chỉ chứa thông tin mô tả profile.
-  Không thể lấy lại tệp còn thiếu từ gói đó. Hãy kiểm tra bản gốc ở máy gửi.
-  Bạn vẫn có thể nhập các mục có dữ liệu trong cùng gói.
+3. Trên máy nhận, bấm “Nhập bằng GPM”. Trong hộp thoại “Import Profile”
+   của GPM-Login, chọn “From ZIP file”, chọn nhóm đích, chọn “Local” rồi
+   bấm “Import”. Chọn tệp ZIP do GPM-Login trên máy gửi xuất ra.
 
-Nếu còn gói mã hóa cần giữ từ bản 1.1.0, hãy mở bản cũ và bấm “Lưu về máy”
-để lấy tệp RAR hoặc ZIP trước khi nâng cấp.
+Bạn tự chọn profile và xác nhận trong GPM-Login. GPM Transfer không thể
+xác nhận việc xuất hoặc nhập đã hoàn tất. Kiểm tra danh sách “Profiles”
+trên máy nhận trước khi xóa bản gốc.
 
-MÁY GỬI
+Nếu giao diện khác GPM-Login 4.3 hoặc nút không phản hồi, hãy dùng trực tiếp
+“Export profiles” hoặc “Import” trong GPM-Login. Thả ZIP vào thẻ “Chuyển
+bằng GPM” sẽ không tự chuyển sang thẻ “Mở gói cũ”.
 
-1. Mở GPM-Login. Đóng trình duyệt của các profile cần chuyển rồi bấm
-   “Tải lại” trong GPM Transfer.
-2. Vào “Nén dữ liệu”, tìm theo tên hoặc lọc theo nhóm. “Chọn tất cả” chọn
-   các mục có thể nén đang hiển thị. Các mục đã chọn được giữ khi đổi bộ lọc.
-   Kiểm tra số “Đã chọn” trước khi nén.
-3. Chọn “Gộp 1 tệp RAR” nếu đã cài WinRAR hoặc chọn “Gộp 1 tệp ZIP”.
-   Chọn nơi lưu ngoài thư mục dữ liệu GPM rồi bấm “Nén đã chọn”.
-4. Khi nén xong, chuyển nguyên gói theo một trong hai cách sau.
-   • Bấm “Sao chép tệp” rồi nhấn Ctrl+V trong ứng dụng hỗ trợ dán tệp.
-   • Bấm “Hiện tệp đã nén”. File Explorer mở ra và chọn sẵn gói vừa tạo.
-     Chép gói vào USB hoặc gửi qua kênh riêng.
+NÉN DẤU TRANG
 
-Gói RAR và ZIP chưa được mã hóa. Hãy giữ tệp ở nơi riêng tư và kiểm tra
-đúng người nhận trước khi gửi. Giữ bản gốc đến khi kiểm tra xong máy đích.
+Gói RAR hoặc ZIP của GPM Transfer chỉ chứa dấu trang, từ điển cá nhân và
+thông tin cơ bản về profile. Gói này không được mã hóa. Hãy giữ tệp ở nơi
+riêng tư. Để mở ZIP do GPM-Login xuất, dùng “Nhập bằng GPM” ở trên.
 
-MÁY NHẬN
+1. Mở GPM-Login và đóng trình duyệt của các profile cần nén. Vào thẻ
+   “Nén dấu trang” để tải danh sách lần đầu. Nhấn F5 để tải lại.
+2. Chọn profile, định dạng và nơi lưu ngoài thư mục dữ liệu GPM. Chọn ZIP
+   nếu chưa cài WinRAR. Bấm “Nén đã chọn”.
+3. Bấm “Sao chép tệp” rồi nhấn Ctrl+V trong ứng dụng hỗ trợ dán tệp hoặc
+   bấm “Hiện tệp đã nén” để tìm gói trong File Explorer.
 
-1. Mở GPM-Login và GPM Transfer. Kéo thả gói RAR hoặc ZIP vào cửa sổ
-   GPM Transfer hoặc vào “Giải nén” rồi bấm “Thêm tệp”. Chỉ mở gói từ
-   nguồn tin cậy. Không cần cài WinRAR hoặc tách gói trước.
-2. Chỉ các mục có dữ liệu mới được chọn sẵn. Bỏ chọn các mục không cần nhập.
-3. Chọn “Tạo profile mới trong GPM”, kiểm tra thư mục đích rồi bấm
-   “Tạo trong GPM” và xác nhận. GPM cấp thư mục mới cho từng profile.
-   Tên trùng được thêm số. Bấm “Tải lại” để kiểm tra kết quả.
+MỞ GÓI CŨ
 
-Nếu chỉ cần lấy dữ liệu, chọn “Giải nén ra thư mục”, chọn nơi lưu rồi bấm
-“Giải nén”. Mỗi profile có thư mục riêng kèm tệp thông tin gpm-transfer.json.
-Cách này hoạt động ngoại tuyến, không cần mở GPM và không tạo profile mới.
+Vào thẻ “Mở gói cũ”, bấm “Thêm tệp” hoặc thả gói của GPM Transfer vào thẻ.
+Máy nhận không cần WinRAR. Kiểm tra các mục đã chọn rồi chọn cách xử lý.
 
-DỮ LIỆU VÀ GIỚI HẠN
+• Mặc định, “Giải nén ra thư mục” lưu tệp riêng trên máy. Chọn nơi lưu và
+  bấm “Giải nén”. Chế độ này dùng được ngoại tuyến và không tạo profile.
+• Nếu muốn tạo profile, mở GPM-Login, bấm “Tải lại” hoặc nhấn F5 khi chưa
+  kết nối. Chọn “Tạo profile mới trong GPM”, bấm “Tạo trong GPM” rồi xác
+  nhận. Bạn cần đăng nhập lại trong profile mới.
 
-• Ứng dụng chuyển tên, nhóm, loại và phiên bản trình duyệt, dấu trang Chromium
-  hoặc bản sao lưu dấu trang Firefox và từ điển cá nhân nếu có.
-• Cookie, mật khẩu, phiên đăng nhập, proxy, tiện ích và dữ liệu trang web không
-  đi theo. Hãy đăng nhập lại và đặt lại proxy trên máy đích. Với ZIP cũ của
-  GPM Transfer, ứng dụng cũng chỉ nhập những mục được hỗ trợ.
-• Khi tạo RAR, cần chỗ trống cho các ZIP tạm và tệp RAR cuối. Ứng dụng kiểm
-  tra toàn bộ gói trước khi nhập. Bấm “Dừng” để ngừng xử lý các mục còn lại.
+Mục 0 B bị khóa. Khi nén, “Không có tệp phù hợp” nghĩa là thư mục không có
+dấu trang hoặc từ điển có dữ liệu. Khi mở gói, “Chỉ có thông tin” nghĩa
+là mục đó chỉ có thông tin mô tả. Bạn vẫn có thể chọn các mục có dữ liệu khác.
 
-CẬP NHẬT VÀ XỬ LÝ SỰ CỐ
+Nếu còn gói mã hóa từ bản 1.1.0, hãy dùng “Lưu về máy” trong bản cũ để lấy
+tệp RAR hoặc ZIP trước khi nâng cấp.
 
-• Khi bật cập nhật tự động trong “Thiết lập”, bản EXE kiểm tra GitHub một lần
-  mỗi khi mở, tải bản ổn định mới, kiểm tra SHA-256 rồi cài khi đóng. Bấm nút
-  phiên bản để kiểm tra thủ công hoặc cài ngay và mở lại.
-• Nếu chưa kết nối được GPM, xem cổng ở “Tài liệu API” và thư mục ở “Cài đặt”
-  trong GPM-Login. Vào “Thiết lập” của GPM Transfer, nhập cổng, chọn thư mục
-  chứa profile_data.db rồi bấm “Tải lại”. Kiểm tra phiên bản trình duyệt đích.
-• Nếu GPM vừa tạo thư mục đã có dữ liệu, ứng dụng dừng để tránh ghi đè.
-  Kiểm tra “Xem kết quả” và danh sách GPM trước khi thử lại.
+CẬP NHẬT
+
+Khi bật cập nhật tự động trong “Thiết lập”, bản EXE kiểm tra GitHub một lần
+mỗi khi mở, tải bản ổn định mới, kiểm tra SHA-256 rồi cài khi đóng. Bấm nút
+phiên bản để kiểm tra thủ công hoặc cài ngay và mở lại.
