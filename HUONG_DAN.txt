@@ -1,0 +1,52 @@
+GPM Transfer  |  Chuyển profile giữa hai máy Windows
+
+Chạy GPM-Transfer.exe trên cả hai máy. Hãy thử với một profile trước và
+giữ bản gốc cho đến khi bạn đã mở và kiểm tra xong trên máy đích.
+
+MÁY NGUỒN  •  Nén profile
+
+1. Mở GPM-Login v4 rồi chạy GPM-Transfer.exe. Ứng dụng tự tìm cổng API v3
+   và thư mục lưu profile trên máy.
+2. Đóng các cửa sổ trình duyệt của những profile cần chuyển. Giữ GPM-Login
+   đang chạy rồi bấm “Tải lại”.
+3. Trong “Nén profile”, tìm theo tên hoặc lọc theo nhóm và tích chọn profile.
+4. Chọn nơi lưu bên ngoài thư mục dữ liệu GPM rồi bấm “Nén đã chọn”.
+   Mỗi profile có một tệp riêng, chẳng hạn US-166-1.zip.
+5. Chép tệp ZIP và GPM-Transfer.exe sang máy đích qua thiết bị hoặc kênh
+   đáng tin cậy. ZIP chứa dữ liệu riêng tư và không được mã hóa.
+
+MÁY ĐÍCH  •  Giải nén
+
+Trong “Giải nén”, bấm “Thêm ZIP” hoặc kéo thả tệp ZIP vào cửa sổ.
+Chỉ dùng tệp do GPM Transfer tạo và có nguồn gốc đáng tin cậy.
+
+• “Tạo profile mới trong GPM” để dùng profile trên máy đích. Mở GPM-Login,
+  kiểm tra máy có phiên bản trình duyệt phù hợp và bấm “Tải lại” trong
+  GPM Transfer. Nếu trùng tên, ứng dụng thêm số vào tên mới, ví dụ (2).
+  Chờ hoàn tất rồi mở profile mới trong GPM để kiểm tra.
+
+• “Giải nén ra thư mục” để lấy dữ liệu vào một thư mục riêng. Cách này
+  chạy ngoại tuyến, không cần mở GPM và không thêm profile vào danh sách GPM.
+
+CẬP NHẬT VÀ GIẤY PHÉP
+
+Ứng dụng tự kiểm tra bản phát hành ổn định mới trên GitHub mỗi 6 giờ. Trong
+Thiết lập, bạn có thể tắt tùy chọn tự động tải bản mới. Khi có bản mới, hãy
+bấm nút “Cập nhật” ở cuối cửa sổ để xem và cài đặt. Ứng dụng kiểm tra SHA-256
+trước khi thay tệp và tự khôi phục nếu bản mới không khởi động được.
+
+Mục “Giấy phép thư viện” trong Thiết lập mở thông báo giấy phép của các thư
+viện đi kèm.
+
+NẾU GẶP SỰ CỐ
+
+• Không tìm thấy API hoặc thư mục? Trong GPM-Login, xem cổng ở “Tài liệu API”
+  và đường dẫn lưu profile ở “Cài đặt”. Vào “Thiết lập” của GPM Transfer,
+  nhập cổng, chọn thư mục chứa profile_data.db rồi bấm “Tải lại”.
+• Nếu thư mục GPM vừa tạo đã có dữ liệu, ứng dụng dừng để tránh ghi đè.
+  Tệp ZIP vẫn còn. Kiểm tra danh sách GPM trước khi thử lại.
+• Hãy kiểm tra lại proxy và cấu hình nâng cao. Thiết lập lưu ngoài thư mục
+  profile hoặc gắn với máy cũ có thể không chuyển theo. Một số trang web
+  có thể yêu cầu đăng nhập lại.
+• Nếu dùng “Export profiles” của GPM-Login, hãy dùng “Import” trong chính
+  GPM-Login để nhập tệp đó. Hai ứng dụng dùng định dạng ZIP riêng.

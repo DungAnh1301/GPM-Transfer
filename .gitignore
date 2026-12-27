@@ -1,0 +1,35 @@
+# Local build products and test runs
+/build*/
+/dist/
+/release*/
+/check*.png
+__pycache__/
+*.py[cod]
+*.exe
+*.dll
+*.log
+*.tmp
+*.part
+*.bak
+*.ini
+.pytest_cache/
+.venv/
+venv/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Private data must never be part of a release.
+*.zip
+*.rar
+*.7z
+*.db*
+*.sqlite*
+*.pem
+*.pfx
+*.key
+.env*
+/Profiles/
+/ZIP/
+/GPM_Profiles/
