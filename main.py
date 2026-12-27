@@ -11,7 +11,7 @@ from queue import SimpleQueue
 from PySide6.QtCore import Qt, QThread, Signal, QSettings, QTimer, QUrl, QStandardPaths, QMimeData
 from PySide6.QtGui import QDesktopServices, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QFrame, QButtonGroup,
-    QStackedWidget, QLineEdit, QProgressBar, QFileDialog, QMessageBox, QDialog)
+    QStackedWidget, QLineEdit, QProgressBar, QFileDialog, QMessageBox, QDialog, QInputDialog)
 
 import archive_engine as archive
 import native_gpm
@@ -20,7 +20,7 @@ import updater
 import profile_bundle
 import rar_bundle
 from app_version import VERSION
-from gpm_api import discover
+from gpm_api import GpmError, discover, discover_profiles, group_members
 from native_panel import NativePanel
 from theme import icon, STYLE, ACCENT, DropDown
 from widgets import Grid, Entry, Settings, Notes, label, hbox, vbox, btn, pick_dir, pretty_bytes
@@ -198,11 +198,20 @@ class MainWindow(QMainWindow):
         self.resize(min(970,area.width()-24),min(650,area.height()-44))
         self.setAcceptDrops(True)
         self.state = None
+        self.native_state = None
         self.worker = None
         self.report = []
         self.last_package = None
         self.mode_chosen = False
         self.prefs = prefs if prefs is not None else QSettings('GPM Transfer','Desktop')
+        data_dir = (Path(self.prefs.fileName()).parent if self.prefs.format() == QSettings.IniFormat
+                    else Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation)))
+        self.group_journal = data_dir / 'pending-groups.json'
+        self.displayed_plan = None
+        self.import_watch = None
+        self.import_offline = False
+        self.import_timer = QTimer(self, interval=6000)
+        self.import_timer.timeout.connect(self.check_import)
         self.port = self.prefs.value('port','',str) or ''
         self.root = self.prefs.value('root','',str) or ''
         self.initializing=True
@@ -248,7 +257,8 @@ class MainWindow(QMainWindow):
         tabs_row=hbox(self.tabnative,self.tabpack,self.tabunpack,gap=2)
         tabs_row.setContentsMargins(3,3,3,3)
         tabs_frame.setLayout(tabs_row)
-        col.addLayout(hbox(tabs_frame, 1, self.storage, self.format_box, gap=8))
+        self.tab_row = hbox(tabs_frame, 1, self.storage, self.format_box, gap=8)
+        col.addLayout(self.tab_row)
         self.pages=QStackedWidget()
         col.addWidget(self.pages,1)
         self.pack=Grid()
@@ -334,9 +344,12 @@ class MainWindow(QMainWindow):
             self.stacks.append(stack)
             table.changed.connect(self.update_ui)
         self.native = NativePanel()
-        self.native.export_btn.clicked.connect(lambda: self.request_native('export'))
-        self.native.import_btn.clicked.connect(lambda: self.request_native('import'))
-        self.controls.extend([self.native.export_btn, self.native.import_btn])
+        self.native.export_btn.clicked.connect(self.prepare_native)
+        self.native.restore_btn.clicked.connect(self.restore_native)
+        self.native.import_btn.clicked.connect(self.begin_import)
+        self.native.check_btn.clicked.connect(self.check_import)
+        self.native.finish_btn.clicked.connect(self.finish_import)
+        self.native.cancel_btn.clicked.connect(self.stop)
         self.pages.addWidget(self.native)
         self.pages.setCurrentIndex(NATIVE)
         self.place=label('Nơi lưu','strong')
@@ -390,8 +403,8 @@ class MainWindow(QMainWindow):
         self.update_btn.setFixedHeight(26)
         self.update_btn.setStyleSheet('min-height:24px')
         self.update_idle()
-        self.native_note = label('GPM-Login v4   ·   Chuyển nguyên tệp ZIP, không cần giải nén trước.', 'dim')
-        col.addLayout(hbox((self.native_note,1),(self.message,1),self.details,self.update_btn,gap=5))
+        self.footer = hbox((self.message,1), self.details, gap=5)
+        col.addLayout(self.footer)
         docs=Path(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation) or Path.home())
         self.paths=[self.prefs.value('out'+str(n),str(docs/'GPM Transfer'/sub),str) for n,sub in enumerate(('Packages','Profiles'))]
         self.path.setText(self.paths[0])
@@ -405,6 +418,7 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence('Ctrl+F'),self,activated=self.focus_search)
         if start:
             self.check_updates()
+            self.connect_gpm()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -552,6 +566,8 @@ class MainWindow(QMainWindow):
 
     @property
     def table(self):
+        if self.pages.currentIndex() == NATIVE:
+            return self.native.table
         return self.unpack if self.pages.currentIndex() == 1 else self.pack
 
     def action(self):
@@ -559,28 +575,166 @@ class MainWindow(QMainWindow):
             return 'native'
         return self.mode.currentData() if self.pages.currentIndex() else 'pack'
 
-    def request_native(self, action):
-        if self.worker or self.action() != 'native':
+    def prepare_native(self):
+        state = self.native_state
+        if self.worker or not state or self.import_watch or self.action() != 'native':
             return
-        self.native.set_message('Đang chuyển sang GPM-Login…')
-        self.job(lambda w: native_gpm.request_dialog(action),
-                 lambda result: self.native.set_message(*result),
-                 lambda error: self.native.set_message('Hãy kiểm tra cửa sổ GPM-Login và thử lại.', True),
-                 can_cancel=False)
+        selected = self.native.selected_profiles()
+        target = self.native.target.currentData()
+        label = native_gpm.empty_groups(state).get(target)
+        if not selected or not label:
+            return
+        hidden = sum(self.table.isRowHidden(self.table.bykey[p.id]) for p in selected)
+        detail = (f'Có {hidden} profile đã chọn đang ẩn do bộ lọc.\n\n' if hidden else '')
+        detail += ('Tool sẽ lưu nhóm gốc rồi chuyển các profile đã chọn sang nhóm tạm trong GPM. '
+                   'Đừng đổi nhóm trong lúc đồng bộ. Chờ kiểm tra xong trước khi xuất ZIP. '
+                   'Khi xuất xong hoặc hủy, bấm “Trả về nhóm gốc”.')
+        if not self.confirm(f'Chuyển {len(selected)} profile vào nhóm “{label}” trong GPM?',
+                            detail, 'Đồng bộ để nén'):
+            return
+
+        def prepared(result):
+            self.state = None  # Another tab may have cached the old groups.
+            self.native_loaded(result, verified=True)
+
+        self._group_job(lambda w: native_gpm.prepare_export(
+            state, selected, target, self.group_journal, w.message.emit, w.stop.is_set), prepared)
+
+    def restore_native(self):
+        state = self.native_state
+        if self.worker or not state or self.action() != 'native':
+            return
+        try:
+            plan = native_gpm.read_plan(self.group_journal)
+        except GpmError as exc:
+            self.warn(str(exc))
+            return
+        if not plan or plan.port != state.port or plan != self.displayed_plan:
+            self.say('Lô hoặc cổng GPM đã thay đổi. Bấm Tải lại để kiểm tra trước khi trả nhóm.')
+            return
+        if not self.confirm(f'Trả về nhóm gốc cho lô {len(plan.origins)} profile?',
+                f'Chỉ tiếp tục khi GPM đã xuất xong ZIP hoặc bạn đã hủy xuất. '
+                f'Tool chỉ chuyển lại các profile của lô này còn trong nhóm “{plan.label}”.',
+                'Trả về nhóm gốc'):
+            return
+
+        def restored(result):
+            self.state = None
+            self.native_loaded(result)
+            self.say(f'Đã xác nhận {len(plan.origins)} profile ở đúng nhóm gốc trong GPM.')
+
+        self._group_job(lambda w: native_gpm.restore_export(
+            state, self.group_journal, w.message.emit, w.stop.is_set, expected=plan), restored)
+
+    def _group_job(self, task, handler):
+        def failed(error):
+            self.state = None
+            if self.group_journal.exists():
+                try:
+                    self.displayed_plan = native_gpm.read_plan(self.group_journal)
+                except GpmError:
+                    self.displayed_plan = None
+                if self.displayed_plan:
+                    self.native.set_mode('pending', f'Chưa hoàn tất · Nhóm “{self.displayed_plan.label}”')
+                    error += '\nBấm “Trả về nhóm gốc” để đối chiếu và khôi phục.'
+                error += f'\nTệp khôi phục nhóm lưu tại {self.group_journal}'
+            self.native.set_message(error, True)
+            self.warn(error)
+
+        self.native.cancel_btn.setEnabled(True)
+        self.native.cancel_btn.show()
+        self.job(task, handler, failed, can_cancel=False)
+
+    def begin_import(self):
+        state = self.native_state
+        if self.worker or not state or self.import_watch or self.action() != 'native':
+            return
+        expected, ok = QInputDialog.getInt(self, 'Theo dõi nhập ZIP',
+            'Số profile trong ZIP\nChờ tool ghi nhận danh sách trước khi nhập trong GPM.\n'
+            'Tránh tạo profile khác trong lúc theo dõi.', 1, 1, 1000000)
+        if not ok:
+            return
+
+        def started(fresh):
+            self.import_watch = native_gpm.ImportWatch.begin(fresh, expected)
+            self._show_import(fresh)
+            self.import_timer.start()
+
+        self.say('Đang ghi nhận danh sách trước khi nhập. Vui lòng chờ…')
+        self.job(lambda w: discover_profiles(state.port), started, self.native_disconnected, can_cancel=False)
+
+    def check_import(self):
+        watch = self.import_watch
+        if self.worker or not watch or self.action() != 'native' or QApplication.activeModalWidget():
+            return
+
+        def failed(error):
+            self.import_offline = True
+            self.connection_badge(None)
+            self.native.set_message('Chưa đọc được GPM, sẽ tự kiểm tra lại. ' + error, True)
+
+        self.job(lambda w: discover_profiles(watch.port), self._show_import, failed, can_cancel=False)
+
+    def _show_import(self, state):
+        self.import_offline = False
+        added, removed = self.import_watch.compare(state)
+        expected = self.import_watch.expected
+        self.native_state = state
+        self.connection_badge(state)
+        if [e.data for e in self.native.table.entries] != added:
+            self.native.populate(added)
+        n = len(added)
+        self.native.set_mode('watch', f'{n} / {expected} profile mới trong GPM')
+        if removed:
+            self.native.set_message(f'Có {removed} ID cũ biến mất. Kiểm tra đúng kho GPM trước khi đối chiếu.', True)
+        elif n > expected:
+            self.native.set_message(f'Dư {n - expected} ID mới. Kiểm tra các profile khác được tạo cùng lúc.', True)
+        elif n == expected:
+            self.say('Đủ số ID mới dự kiến. Đối chiếu tên với lô đã gửi rồi bấm “Kết thúc”.')
+        elif n:
+            self.say(f'Còn thiếu {expected - n} ID mới. Đang theo dõi GPM…')
+        else:
+            self.native.empty.setText('Đã ghi nhận danh sách ban đầu. Đang chờ profile mới…')
+            self.say('Trong GPM, chọn Import → From ZIP file → nhóm đích → Local → Import rồi chọn ZIP.')
+
+    def finish_import(self):
+        if self.worker or not self.import_watch:
+            return
+        watch = self.import_watch
+        self.import_timer.stop()
+        self.import_watch = None
+        self.state = None
+        added, removed = watch.compare(self.native_state)
+        note = f'Đã dừng theo dõi. Lần kiểm tra cuối ghi nhận {len(added)}/{watch.expected} ID mới.'
+        if self.import_offline:
+            self.native_disconnected(note + ' Mất kết nối GPM. Bấm Tải lại.')
+            return
+        self.native_loaded(self.native_state)
+        if removed:
+            note += f' Có {removed} ID cũ biến mất.'
+        self.native.set_message(note, bool(removed or len(added) != watch.expected))
 
     def focus_search(self):
         if not self.worker:
-            self.switch(0)
-            self.search.setFocus()
-            self.search.selectAll()
+            if self.pages.currentIndex() == 1:
+                self.switch(NATIVE)
+            search = self.native.search if self.action() == 'native' else self.search
+            search.setFocus()
+            search.selectAll()
 
     def switch(self, n, *, load=True):
         if self.worker:
             return
+        if self.import_watch and n != NATIVE:
+            self.tabnative.setChecked(True)
+            self.say('Bấm “Kết thúc” để dừng theo dõi nhập ZIP trước khi chuyển thẻ.')
+            return
         self.pages.setCurrentIndex(n)
         self.tabs.button(n).setChecked(True)
+        state = self.native_state if n == NATIVE else self.state
+        self.connection_badge(state)
         self.update_ui()
-        if n == 0 and load and self.state is None:
+        if n in (0, NATIVE) and load and state is None:
             self.connect_gpm()
 
     def path_changed(self):
@@ -594,8 +748,11 @@ class MainWindow(QMainWindow):
         n=self.pages.currentIndex()
         a=self.action()
         native = n == NATIVE
-        self.native_note.setVisible(native)
-        for item in (self.indicator, self.reload, self.place, self.path, self.open_btn,
+        # Use the free space beside the tabs on the native page, leaving one feedback line.
+        update_row = self.tab_row if native else self.footer
+        if update_row.indexOf(self.update_btn) < 0:
+            update_row.addWidget(self.update_btn)
+        for item in (self.place, self.path, self.open_btn,
                      self.count, self.details, self.message, self.progress):
             item.setVisible(not native)
         self.update_storage()
@@ -642,19 +799,22 @@ class MainWindow(QMainWindow):
         self.remove_btn.setEnabled(not busy and bool(self.unpack.selected()))
         self.clear_files.setEnabled(not busy and bool(self.unpack.entries))
         self.hint.setText({
-            'pack':'Chỉ nén dấu trang, từ điển và thông tin cơ bản. Để chuyển profile, dùng Export profiles và Import trong GPM-Login.',
-            'unpack':'Chỉ dành cho gói của GPM Transfer. Với ZIP do GPM xuất, chọn “Chuyển bằng GPM” rồi “Nhập bằng GPM”.',
+            'pack':'Chỉ nén dấu trang, từ điển và thông tin cơ bản. Để xuất ZIP trong GPM-Login, chọn “Chuyển bằng GPM”.',
+            'unpack':'Với ZIP do GPM xuất, chọn “Chuyển bằng GPM” rồi “Theo dõi nhập ZIP” trước khi nhập trong GPM-Login.',
             'gpm':('GPM sẽ cấp thư mục cho từng profile mới. Tên trùng được thêm số. Hãy đặt lại proxy và đăng nhập.'
                    if linked else 'Hãy mở GPM-Login rồi bấm Tải lại. Nếu cần, chọn thư mục lưu profile trong Thiết lập.')
         }[a])
         if n == 1 and any(not e.enabled and e.data[1] is not None for e in grid.entries):
-            self.hint.setText('Mục 0 B không có dữ liệu để nhập. Để chuyển profile, dùng Export profiles và Import trong GPM-Login.')
+            self.hint.setText('Mục 0 B không có dữ liệu để nhập. Để xuất ZIP trong GPM-Login, chọn “Chuyển bằng GPM”.')
 
     def filter(self,*args):
         self.pack.filter_rows(self.search.text(),self.group.currentData() or '')
 
     def configure(self):
-        dialog=Settings(self,self.port,self.root,self.state)
+        if self.import_watch:
+            self.say('Hãy kết thúc theo dõi nhập ZIP trước khi đổi thiết lập.')
+            return
+        dialog=Settings(self,self.port,self.root,self.state or self.native_state)
         if dialog.exec()==QDialog.Accepted:
             enabled = dialog.auto_update.isChecked()
             if enabled != self.auto_updates:
@@ -667,16 +827,18 @@ class MainWindow(QMainWindow):
                     self.update_events = SimpleQueue()
                     self.pending_update = None
                     self.update_idle()
-            if (self.port, self.root) == (dialog.port.text().strip(), dialog.root.text().strip()) and (self.root or self.port):
+            if not dialog.rediscover and (self.port, self.root) == (dialog.port.text().strip(), dialog.root.text().strip()):
                 return
             self.port=dialog.port.text().strip()
             self.root=dialog.root.text().strip()
             self.prefs.setValue('port',self.port)
             self.prefs.setValue('root',self.root)
-            if self.action() == 'native':
-                self.state = None
-                self.pack.populate([])
-                self.set_badge(False, 'Chưa kết nối API')
+            self.state = self.native_state = None
+            self.pack.populate([])
+            self.native.populate([])
+            self.native.set_message('')
+            self.group.clear()
+            self.group.addItem('Tất cả nhóm', '')
             self.connect_gpm()
 
     def help(self):
@@ -702,6 +864,7 @@ class MainWindow(QMainWindow):
         self.on_error=error
         for item in self.controls:
             item.setEnabled(False)
+        self.native.set_busy(True)
         self.pack.blocked=self.unpack.blocked=True
         self.stop_btn.setVisible(can_cancel)
         self.stop_btn.setEnabled(True)
@@ -736,10 +899,11 @@ class MainWindow(QMainWindow):
         self.pack.blocked=self.unpack.blocked=False
         self.progress.setRange(0,1000)
         self.progress.setValue(0)
-        self.go.show()
+        self.go.setVisible(self.action() != 'native')
         self.stop_btn.hide()
         for item in self.controls:
             item.setEnabled(True)
+        self.native.set_busy(False)
         if self.problem:
             if self.on_error:
                 self.on_error(self.problem)
@@ -757,15 +921,78 @@ class MainWindow(QMainWindow):
         if self.worker:
             self.worker.stop.set()
             self.stop_btn.setEnabled(False)
+            self.native.cancel_btn.setEnabled(False)
             self.say('Đang dừng an toàn…')
 
     def connect_gpm(self):
-        if self.worker or self.action() == 'native':
+        if self.worker:
             return
-        self.indicator.setText('Đang kết nối…')
+        if self.action() == 'native' and self.import_watch:
+            self.check_import()
+            return
+        self.set_badge(False, 'Đang kết nối…')
+        if self.action() == 'native':
+            self.say('Đang tải danh sách profile từ GPM-Login…')
+
+            def load(w):
+                state = discover_profiles(int(self.port) if self.port else None, w.message.emit)
+                plan = native_gpm.read_plan(self.group_journal)
+                verified = False
+                if plan and plan.matches(state):
+                    try:
+                        verified = group_members(state.port, plan.target) == plan.origins.keys()
+                    except GpmError:
+                        pass  # Returning to original groups remains possible.
+                return state, verified
+
+            self.job(load, lambda result: self.native_loaded(*result), self.native_disconnected, can_cancel=False)
+            return
         self.say('Đang tìm API và thư mục GPM…')
         self.job(lambda w:read_gpm(w,int(self.port) if self.port else None,Path(self.root) if self.root else None),
                  self.loaded,self.disconnected,False)
+
+    def native_loaded(self, state, verified=False):
+        self.native_state = state
+        self.connection_badge(state)
+        self.native.populate(state.profiles)
+        targets = native_gpm.empty_groups(state)
+        self.native.set_targets(targets, True)
+        try:
+            plan = native_gpm.read_plan(self.group_journal)
+        except GpmError as exc:
+            self.native_disconnected(str(exc))
+            return
+        self.displayed_plan = plan
+        if plan:
+            self.native.set_mode('pending', f'Nhóm tạm “{plan.label}”  ·  {len(plan.origins)} profile')
+            if plan.port != state.port:
+                self.native.restore_btn.setEnabled(False)
+                self.native.set_message(f'Bản khôi phục ở cổng {plan.port}. Kiểm tra cổng trong Thiết lập.', True)
+            elif verified and plan.matches(state):
+                self.native.group.setCurrentText(plan.label)
+                self.say(f'Đã khớp từng ID. Trong GPM, tải lại, lọc nhóm tạm và chọn đúng {len(plan.origins)} profile → Export profiles.')
+            else:
+                self.native.set_message('Chưa xác nhận đúng nhóm tạm. Hãy trả về nhóm gốc trước khi đồng bộ lại.', True)
+            return
+        self.native.set_mode('idle')
+        if not state.profiles:
+            self.say('Bấm “Theo dõi nhập ZIP” trước khi nhập tệp trong GPM-Login.')
+        elif not targets:
+            self.say('Để nén, tạo một nhóm trống riêng trong GPM rồi nhấn F5. Không dùng nhóm All.')
+        else:
+            self.say('Chọn profile và nhóm tạm để nén. Trên máy nhận, bấm “Theo dõi nhập ZIP” trước khi nhập.')
+
+    def native_disconnected(self, error):
+        self.native_state = None
+        self.displayed_plan = None
+        self.connection_badge(None)
+        self.native.populate([])
+        self.native.set_targets({}, False)
+        self.native.set_mode('idle')
+        self.native.set_message(error, True)
+
+    def connection_badge(self, state):
+        self.set_badge(bool(state), f'●  Đã kết nối   ·   {state.port}' if state else 'Chưa kết nối GPM')
 
     def set_badge(self,ok,caption):
         self.indicator.setText(caption)
@@ -777,7 +1004,7 @@ class MainWindow(QMainWindow):
         self.state=None
         if not self.mode_chosen:
             self.mode.setCurrentIndex(0)
-        self.set_badge(False,'Chưa kết nối GPM')
+        self.connection_badge(None)
         self.storage.setText('')
         self.empty_titles[0].setText('Chưa kết nối được GPM-Login')
         self.empty_texts[0].setText(error+'\nBạn vẫn có thể giải nén ra thư mục khi ngoại tuyến.')
@@ -791,7 +1018,7 @@ class MainWindow(QMainWindow):
         s=self.state
         if not s.root or not self.mode_chosen:
             self.mode.setCurrentIndex(0)
-        self.set_badge(True,f'●  GPM kết nối   ·   {s.port}')
+        self.connection_badge(s)
         previous={e.key for e in self.pack.selected()}
         current=self.group.currentData()
         self.group.blockSignals(True)
@@ -869,7 +1096,7 @@ class MainWindow(QMainWindow):
 
     def dragEnterEvent(self, event):
         if self.action() == 'native':
-            self.native.set_message('ZIP của GPM-Login mở bằng “Nhập bằng GPM”. Với gói của GPM Transfer, chọn “Mở gói cũ”.')
+            self.native.set_message('Nhập ZIP trong GPM-Login bằng Import → From ZIP file. Với gói của GPM Transfer, chọn “Mở gói cũ”.')
             event.ignore()
             return
         if not self.worker and any(u.isLocalFile() and u.toLocalFile().lower().endswith(('.zip','.rar')) for u in event.mimeData().urls()):
@@ -972,6 +1199,7 @@ class MainWindow(QMainWindow):
             self.say('Đang kết thúc thao tác. Bạn có thể đóng cửa sổ khi hoàn tất.')
             return
         self.update_cancel.set()
+        self.import_timer.stop()
         self.update_timer.stop()
         self.prefs.sync()
         if self.auto_updates and self.pending_update and getattr(sys, 'frozen', False):
@@ -1002,14 +1230,12 @@ def self_test():
         valid = window.action() == 'native' and window.native.export_btn.isVisible() and window.native.import_btn.isVisible()
         window.switch(1)
         app.processEvents()
-        valid = valid and not window.grab().isNull() and window.pages.currentIndex() == 1
-        for filename in ('HUONG_DAN.txt', 'THIRD_PARTY_NOTICES.txt', 'UpdateHelper.exe', 'GpmBridge.exe'):
+        valid = valid and window.pages.currentIndex() == 1 and window.mode.isVisible()
+        for filename in ('HUONG_DAN.txt', 'THIRD_PARTY_NOTICES.txt', 'UpdateHelper.exe'):
             if getattr(sys, 'frozen', False) and not Path(__file__).with_name(filename).is_file():
                 return 2
         if not Path(updater.certifi.where()).is_file():
             return 3
-        if getattr(sys, 'frozen', False) and not native_gpm.bridge_self_test():
-            return 5
         # Check the local archive and result controls without touching the clipboard.
         root = Path(sandbox)
         source = root / 'sample'

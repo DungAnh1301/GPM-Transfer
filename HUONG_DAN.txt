@@ -1,39 +1,52 @@
-GPM Transfer 1.3.0  |  Chuyển profile bằng GPM-Login v4
+GPM Transfer 1.4.0  |  Chuyển profile bằng GPM-Login v4
 
 CHUYỂN BẰNG GPM
 
-Trên mỗi máy, mở mục “Profiles” trong GPM-Login v4. Đặt GPM-Login và
-GPM Transfer trên cùng một màn hình nền Windows. GPM Transfer mở sẵn thẻ
-“Chuyển bằng GPM”. Thẻ này không quét thư mục profile hay gọi API GPM.
+Mở GPM-Login v4 rồi mở thẻ “Chuyển bằng GPM” trong GPM Transfer. Nhấn F5
+để tải lại danh sách. Nếu chưa kết nối, xem cổng trong “Tài liệu API” của
+GPM-Login và nhập cổng đó vào “Thiết lập” của GPM Transfer.
 
-1. Trên máy gửi, bấm “Xuất bằng GPM”.
-   • Nếu chưa chọn profile, cửa sổ GPM-Login hiện lên. Chọn các profile
-     cần chuyển rồi bấm “Export profiles” trong GPM-Login.
-   • Nếu đã chọn profile trong GPM-Login, GPM Transfer yêu cầu GPM-Login
-     mở ngay chức năng “Export profiles”.
-   Chọn nơi lưu trong GPM-Login. GPM-Login v4 bỏ qua bộ nhớ đệm và gộp
-   các profile đã chọn vào một tệp ZIP.
+GPM Transfer đồng bộ nhóm qua API cục bộ. Bạn tự xuất và nhập tệp ZIP
+trong GPM-Login. Ứng dụng không xem màn hình hay bấm nút thay bạn.
 
-2. Chuyển nguyên tệp ZIP qua USB hoặc kênh riêng. Không cần giải nén hay
-   nén lại. Chỉ mở tệp từ nguồn tin cậy.
+Máy gửi
 
-3. Trên máy nhận, bấm “Nhập bằng GPM”. Trong hộp thoại “Import Profile”
-   của GPM-Login, chọn “From ZIP file”, chọn nhóm đích, chọn “Local” rồi
-   bấm “Import”. Chọn tệp ZIP do GPM-Login trên máy gửi xuất ra.
+1. Tích các profile cần nén. Trong “Nhóm tạm”, chọn một nhóm trống. Nếu
+   chưa có, tạo một nhóm trống trong GPM-Login rồi nhấn F5 trong GPM
+   Transfer. Nhóm “All” hiển thị toàn bộ kho nên không dùng làm nhóm tạm.
+2. Bấm “Đồng bộ để nén” và xác nhận. GPM Transfer lưu lại nhóm gốc trên
+   máy, chuyển profile sang nhóm tạm rồi kiểm tra từng ID. Chờ ứng dụng
+   xác nhận danh sách khớp trước khi xuất.
+3. Trong “Profiles” của GPM-Login, tải lại danh sách, bỏ các dấu chọn cũ,
+   xóa từ khóa tìm kiếm rồi lọc đúng nhóm tạm. Chọn tất cả profile trong
+   nhóm. Kiểm tra số đã chọn, kể cả khi nhóm có nhiều trang.
+   Bấm “Export profiles”, chọn nơi lưu và đợi GPM-Login xuất xong ZIP.
+4. Khi đã xuất xong hoặc đã hủy xuất, quay lại GPM Transfer.
+   Bấm “Trả về nhóm gốc” và xác nhận. Nếu ứng dụng bị gián đoạn, mở lại
+   trên cùng máy để trả nhóm. Giữ nguyên các nhóm trong GPM-Login cho tới
+   khi hoàn tất.
+5. Ghi lại số profile đã xuất. Chuyển nguyên tệp ZIP qua USB hoặc kênh
+   riêng. Giữ bản gốc đến khi kiểm tra xong trên máy nhận.
 
-Bạn tự chọn profile và xác nhận trong GPM-Login. GPM Transfer không thể
-xác nhận việc xuất hoặc nhập đã hoàn tất. Kiểm tra danh sách “Profiles”
-trên máy nhận trước khi xóa bản gốc.
+Máy nhận
 
-Nếu giao diện khác GPM-Login 4.3 hoặc nút không phản hồi, hãy dùng trực tiếp
-“Export profiles” hoặc “Import” trong GPM-Login. Thả ZIP vào thẻ “Chuyển
-bằng GPM” sẽ không tự chuyển sang thẻ “Mở gói cũ”.
+1. Trước khi nhập, bấm “Theo dõi nhập ZIP” trong GPM Transfer, nhập số
+   profile dự kiến và chờ ứng dụng ghi nhận danh sách hiện tại.
+2. Trong GPM-Login, bấm “Import”, chọn “From ZIP file”, chọn nhóm đích,
+   chọn “Local” rồi bấm “Import”. Chọn tệp ZIP do GPM-Login xuất.
+3. GPM Transfer định kỳ đếm ID mới so với danh sách ban đầu.
+   Bấm “Kiểm tra ngay” để cập nhật. Đối chiếu danh sách với lô đã gửi
+   rồi bấm “Kết thúc”.
+
+Tránh tạo profile hay nhập thêm tệp khác trong khi theo dõi. Mọi ID mới đều
+được tính. Số lượng khớp chưa xác nhận từng profile đã nhập đúng. Chỉ mở
+tệp ZIP từ nguồn tin cậy.
 
 NÉN DẤU TRANG
 
 Gói RAR hoặc ZIP của GPM Transfer chỉ chứa dấu trang, từ điển cá nhân và
 thông tin cơ bản về profile. Gói này không được mã hóa. Hãy giữ tệp ở nơi
-riêng tư. Để mở ZIP do GPM-Login xuất, dùng “Nhập bằng GPM” ở trên.
+riêng tư. Để mở ZIP do GPM-Login xuất, xem mục “Máy nhận” ở trên.
 
 1. Mở GPM-Login và đóng trình duyệt của các profile cần nén. Vào thẻ
    “Nén dấu trang” để tải danh sách lần đầu. Nhấn F5 để tải lại.

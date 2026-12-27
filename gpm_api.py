@@ -1,4 +1,4 @@
-"""Discover local GPM-Login v4 installations, profiles and storage, read-only."""
+"""Discover local GPM-Login v4 profiles and update group membership via API v3."""
 
 from __future__ import annotations
 
@@ -7,9 +7,10 @@ import http.client
 import json
 import ntpath
 import os
+import re
 import stat
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import islice
 from pathlib import Path
 
@@ -27,6 +28,7 @@ class Profile:
     browser: str
     version: str
     group: str
+    group_id: str = ''
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,7 @@ class Discovery:
     port: int
     root: Path | None
     profiles: list[Profile]
+    groups: dict[str, str] = field(default_factory=dict)
 
 
 class GpmError(RuntimeError):
@@ -74,12 +77,16 @@ _PAGE_SIZE = 200
 _MAX_RESPONSE = 8 * 1024 * 1024
 
 
-def _get(port: int, endpoint: str) -> dict:
+def _request(port: int, endpoint: str, update: dict | None = None) -> dict:
     # Never route private profile metadata through a proxy or follow a redirect.
     connection = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
     try:
-        connection.request('GET', '/api/v3/' + endpoint,
-                           headers={'Accept': 'application/json', 'Connection': 'close'})
+        headers = {'Accept': 'application/json', 'Connection': 'close'}
+        if update is None:
+            connection.request('GET', '/api/v3/' + endpoint, headers=headers)
+        else:
+            headers['Content-Type'] = 'application/json'
+            connection.request('POST', '/api/v3/' + endpoint, json.dumps(update).encode(), headers)
         with connection.getresponse() as response:
             if response.status != 200:
                 raise GpmError(f'API GPM trả về HTTP {response.status} ở cổng {port}.')
@@ -91,8 +98,14 @@ def _get(port: int, endpoint: str) -> dict:
         raise GpmError(f'Không đọc được API GPM ở cổng {port}.') from exc
     finally:
         connection.close()
-    if (not isinstance(payload, dict) or payload.get('success') is not True
-            or not isinstance(payload.get('data'), list)):
+    if not isinstance(payload, dict) or payload.get('success') is not True:
+        raise GpmError(f'GPM chưa xác nhận yêu cầu ở cổng {port}.')
+    return payload
+
+
+def _get(port: int, endpoint: str) -> dict:
+    payload = _request(port, endpoint)
+    if not isinstance(payload.get('data'), list):
         raise GpmError(f'Cổng {port} không trả về danh sách hợp lệ từ API v3 của GPM.')
     return payload
 
@@ -106,51 +119,67 @@ def _groups(port: int) -> dict[str, str]:
         rows = _get(port, 'groups')['data']
     except GpmError:
         return {}
-    return {_string(row.get('id')): _string(row.get('name'))
-            for row in rows if isinstance(row, dict) and _string(row.get('id'))}
+    groups = {}
+    for row in rows:
+        if not isinstance(row, dict) or not (gid := _string(row.get('id'))) or gid in groups:
+            return {}  # A partial or ambiguous group list cannot be used for a move.
+        groups[gid] = _string(row.get('name'))
+    return groups
 
 
-def _page(port: int, number: int) -> dict:
-    return _get(port, f'profiles?page={number}&per_page={_PAGE_SIZE}&sort=0')
+def _page(port: int, number: int, filter_id: str = '') -> dict:
+    prefix = f'group_id={filter_id}&' if filter_id else ''
+    return _get(port, f'profiles?{prefix}page={number}&per_page={_PAGE_SIZE}&sort=0')
 
 
-def _profiles(port: int, first: dict, report: Callable[[str], None]) -> list[Profile]:
-    groups = _groups(port)
+def _profiles(port: int, first: dict, report: Callable[[str], None],
+              groups: dict[str, str], filter_id: str = '') -> list[Profile]:
     profiles: dict[str, Profile] = {}
-    previous_total = None
+    previous = None
     for number in range(1, 10001):
-        payload = first if number == 1 else _page(port, number)
+        payload = first if number == 1 else _page(port, number, filter_id)
         paging = payload.get('pagination') or {}
         if not isinstance(paging, dict):
             raise GpmError('Dữ liệu phân trang của GPM không hợp lệ.')
-        try:
-            total = int(paging['total']) if paging.get('total') is not None else None
-            pages = int(paging.get('total_page') or 0)
-            current = int(paging.get('page', number))
-        except (TypeError, ValueError, OverflowError) as exc:
-            raise GpmError('Không đọc được số trang từ GPM.') from exc
+        if filter_id and (paging.get('total') is None or paging.get('page') is None):
+            raise GpmError('GPM chưa xác nhận tổng số profile trong nhóm.')
+        for key in ('total', 'total_page', 'page'):
+            value = paging.get(key)
+            if value is not None and not re.fullmatch(r'[0-9]{1,10}', _string(value)):
+                raise GpmError('Không đọc được số trang từ GPM.')
+        total = int(paging['total']) if paging.get('total') is not None else None
+        pages = int(paging.get('total_page') or 0)
+        current = int(paging['page']) if paging.get('page') is not None else number
         rows = payload['data']
-        if current != number or (previous_total is not None and previous_total != total):
+        if current != number or (previous is not None and previous != (total, pages)):
             raise GpmError('Danh sách profile vừa thay đổi. Hãy tải lại danh sách.')
-        previous_total = total
+        previous = total, pages
         for row in rows:
             if not isinstance(row, dict) or not (pid := _string(row.get('id'))):
                 raise GpmError('GPM trả về một profile thiếu ID.')
             if pid in profiles:
                 raise GpmError('GPM trả về ID trùng nhau. Hãy tải lại danh sách.')
             group_id = _string(row.get('group_id'))
+            if filter_id:
+                if group_id != filter_id:
+                    raise GpmError('GPM trả về profile ngoài nhóm. Hãy tải lại danh sách.')
+                _validate_profile_id(pid)
             profiles[pid] = Profile(
                 id=pid, name=_string(row.get('name')) or pid,
                 folder=_string(row.get('profile_path')),
                 browser=_string(row.get('browser_type')),
                 version=_string(row.get('browser_version')),
-                group=groups.get(group_id) or group_id,
+                group=groups.get(group_id) or group_id, group_id=group_id,
             )
         count = len(profiles)
         summary = f'{count}/{total}' if total is not None else str(count)
         report(f'Đã tải {summary} profile từ GPM')
+        if total is not None and (count > total or (count == total and number < pages)):
+            raise GpmError('Tổng số profile từ GPM không khớp với danh sách.')
         if total is not None and count == total:
             return list(profiles.values())
+        if not rows and number < pages:
+            raise GpmError('Chưa tải đủ profile từ GPM. Hãy tải lại danh sách.')
         if not rows or (pages and number >= pages) or (
                 total is None and not pages and len(rows) < _PAGE_SIZE):
             if total is None:
@@ -302,16 +331,45 @@ def _find_root(profiles: list[Profile]) -> Path | None:
     return winners[0] if len(winners) == 1 else None
 
 
-def discover(port: int | None = None, root: Path | None = None,
-             progress: Callable[[str], None] | None = None) -> Discovery:
-    """Load GPM profiles. Call from a worker thread. A missing root needs user input."""
-    if port is not None and (type(port) is not int or not 1 <= port <= 65535):
+def _validate_port(port: int) -> None:
+    if type(port) is not int or not 1 <= port <= 65535:
         raise GpmError('Cổng API phải là số từ 1 đến 65535.')
-    if root is not None:
-        root = Path(root)
-        if not _directory(root):
-            raise GpmError('Thư mục GPM không hợp lệ. Hãy chọn thư mục lưu profile trên máy.')
-    report = progress or (lambda _message: None)
+
+
+def _validate_profile_id(profile_id: str) -> None:
+    if not isinstance(profile_id, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,127}', profile_id):
+        raise GpmError('ID profile GPM không hợp lệ.')
+
+
+def _validate_group_id(group_id: str) -> None:
+    if not isinstance(group_id, str) or not re.fullmatch(r'[1-9][0-9]{0,18}', group_id):
+        raise GpmError('ID nhóm GPM không hợp lệ.')
+
+
+def validate_group_change(profile_id: str, group_id: str) -> None:
+    """Check both IDs before beginning a batch of group updates."""
+    _validate_profile_id(profile_id)
+    _validate_group_id(group_id)
+
+
+def group_members(port: int, group_id: str) -> set[str]:
+    """Check every page of GPM's group filter, independently of the full list."""
+    _validate_port(port)
+    _validate_group_id(group_id)
+    if group_id == '1':  # On v4, filtering by All returns every profile in the database.
+        raise GpmError('Không thể dùng nhóm All làm nhóm tạm.')
+    first = _page(port, 1, group_id)
+    return {p.id for p in _profiles(port, first, lambda _: None, {}, group_id)}
+
+
+def set_group(port: int, profile_id: str, group_id: str) -> None:
+    """Set only group_id. Leave reconciliation after any ambiguous response to the caller."""
+    _validate_port(port)
+    validate_group_change(profile_id, group_id)
+    _request(port, f'profiles/update/{profile_id}', {'group_id': int(group_id)})
+
+
+def _list_profiles(port: int | None, report: Callable[[str], None]) -> Discovery:
     ports = [port] if port is not None else list(dict.fromkeys(_ports()))
     for candidate in ports:
         report(f'Đang kết nối GPM ở cổng {candidate}…')
@@ -319,10 +377,32 @@ def discover(port: int | None = None, root: Path | None = None,
             first = _page(candidate, 1)
         except GpmError:
             continue
-        profiles = _profiles(candidate, first, report)
-        report('Đang tìm thư mục lưu profile…')
-        if root is None:
-            root = _find_root(profiles)
-        return Discovery(candidate, root, profiles)
+        groups = _groups(candidate)
+        return Discovery(candidate, None, _profiles(candidate, first, report, groups), groups)
     tried = ', '.join(map(str, ports))
     raise GpmError(f'Không kết nối được GPM ở cổng {tried}. Mở GPM-Login và kiểm tra cổng trong mục Tài liệu API.')
+
+
+def discover_profiles(port: int | None = None,
+                      report: Callable[[str], None] | None = None) -> Discovery:
+    """List profile and group metadata via the local API without checking profile storage."""
+    if port is not None:
+        _validate_port(port)
+    return _list_profiles(port, report or (lambda _message: None))
+
+
+def discover(port: int | None = None, root: Path | None = None,
+             progress: Callable[[str], None] | None = None) -> Discovery:
+    """Load GPM profiles. Call from a worker thread. A missing root needs user input."""
+    if port is not None:
+        _validate_port(port)
+    if root is not None:
+        root = Path(root)
+        if not _directory(root):
+            raise GpmError('Thư mục GPM không hợp lệ. Hãy chọn thư mục lưu profile trên máy.')
+    report = progress or (lambda _message: None)
+    listing = _list_profiles(port, report)
+    report('Đang tìm thư mục lưu profile…')
+    if root is None:
+        root = _find_root(listing.profiles)
+    return Discovery(listing.port, root, listing.profiles, listing.groups)

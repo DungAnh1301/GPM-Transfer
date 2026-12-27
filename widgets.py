@@ -73,15 +73,16 @@ class Settings(QDialog):
         super().__init__(parent)
         self.setWindowTitle('Thiết lập GPM Transfer')
         self.setMinimumWidth(530)
+        self.rediscover = False
         col = vbox(self, 16, 7)
-        col.addWidget(label('Kết nối cho gói cũ và dấu trang', 'title'))
-        col.addWidget(label('“Chuyển bằng GPM” không cần hai ô này. Để trống để tự tìm khi dùng các thẻ khác.', 'dim', True))
+        col.addWidget(label('Kết nối GPM-Login', 'title'))
+        col.addWidget(label('Ứng dụng dùng cổng API để tải danh sách profile. Để trống để tự dò.', 'dim', True))
         col.addWidget(label('Cổng API trên 127.0.0.1', 'strong'))
         self.port = QLineEdit(str(port or ''))
         self.port.setPlaceholderText(f'Tự tìm  •  {state.port}' if state else 'Tự tìm từ GPM-Login')
         self.port.setValidator(QIntValidator(1,65535,self))
         col.addWidget(self.port)
-        col.addWidget(label('Thư mục lưu profile của GPM', 'strong'))
+        col.addWidget(label('Thư mục GPM cho “Nén dấu trang” và “Mở gói cũ”', 'strong'))
         self.root = QLineEdit(str(root or ''))
         self.root.setPlaceholderText(f'Tự tìm  •  {state.root}' if state and state.root else 'Chọn thư mục chứa profile_data.db')
         col.addLayout(hbox((self.root,1),btn('Chọn…', lambda:pick_dir(self,self.root),'folder')))
@@ -99,6 +100,7 @@ class Settings(QDialog):
         Notes(self, 'Giấy phép thư viện', text).exec()
 
     def auto(self):
+        self.rediscover = True
         self.port.clear()
         self.root.clear()
         self.accept()

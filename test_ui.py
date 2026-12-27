@@ -46,6 +46,7 @@ class UITest(unittest.TestCase):
         self.settings.setValue('out0',str(self.base/'ZIP'))
         self.settings.setValue('out1',str(self.base/'Outputs'))
         self.enterContext(patch('main.discover',return_value=self.state))
+        self.enterContext(patch('main.discover_profiles',return_value=self.state))
         self.enterContext(patch('transfer.busy_folders',return_value=set()))
         self.restore = self.enterContext(patch('transfer.Restore'))
         self.win=MainWindow(False,self.settings)

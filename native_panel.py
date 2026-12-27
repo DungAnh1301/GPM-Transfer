@@ -1,115 +1,168 @@
-"""Two explicit entry points to GPM-Login's own export and import dialogs."""
+"""Select profiles from supplied GPM metadata and hand off actions to the main window."""
 from html import escape
 
-from PySide6.QtCore import QByteArray, Qt
-from PySide6.QtGui import QPainter, QPixmap
-from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import QFrame, QPushButton, QSizePolicy, QWidget
+from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtWidgets import QLineEdit, QPushButton, QSizePolicy, QStackedWidget, QWidget
 
-from theme import ACCENT
-from widgets import hbox, label, vbox
-
-
-def _device_icon(outgoing, color):
-    arrow = 'M20 19V5m-5 5 5-5 5 5' if outgoing else 'M20 5v14m-5-5 5 5 5-5'
-    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none"
-        stroke="{color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M12 10H7a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h26a3 3 0 0 0 3-3V13a3 3 0 0 0-3-3h-5M20 28v6m-7 0h14"/>
-        <path d="{arrow}"/>
-    </svg>'''
-    image = QPixmap(96, 96)
-    image.fill(Qt.transparent)
-    painter = QPainter(image)
-    QSvgRenderer(QByteArray(svg.encode())).render(painter)
-    painter.end()
-    return image
-
-
-class _Device(QFrame):
-    def __init__(self, outgoing, title, instructions, action):
-        super().__init__()
-        self.setObjectName('device')
-        accent = ACCENT if outgoing else '#93bbff'
-        tint = '#183c39' if outgoing else '#213754'
-        hover = '#74ebd4' if outgoing else '#b1ceff'
-        self.setStyleSheet(f'''
-            QFrame#device {{background:#171f2e; border:1px solid #314055; border-radius:10px;}}
-            QLabel#deviceIcon {{background:{tint}; border-radius:9px;}}
-            QLabel#step {{color:{accent}; font-weight:600; font-size:13px;}}
-            QLabel#instruction {{color:#c6d3e7;}}
-            QPushButton#primary {{background:{accent}; color:#102137;}}
-            QPushButton#primary:hover {{background:{hover};}}
-            QPushButton#primary:pressed {{background:#e3f6ff;}}
-            QPushButton#primary:focus {{border:1px solid #c2f7f5;}}
-            QPushButton#primary:disabled {{background:#28394a; color:#899bad;}}
-        ''')
-        self.col = vbox(self, 12, 6)
-        self.art = _device_icon(outgoing, accent)
-        self.mark = label('', 'deviceIcon')
-        self.mark.setAlignment(Qt.AlignCenter)
-        self.heading = label(title, 'droptitle')
-        self.col.addLayout(hbox(self.mark, self.heading, 1, gap=11))
-        self.steps = []
-        self.col.addStretch(1)
-        for index, instruction in enumerate(instructions, 1):
-            number = label(str(index), 'step')
-            number.setAlignment(Qt.AlignCenter)
-            text = label(instruction, 'instruction', True)
-            self.steps.append((number, text))
-            self.col.addLayout(hbox(number, (text, 1), gap=9))
-            self.col.addStretch(1)
-        self.action = QPushButton(action)
-        self.action.setObjectName('primary')
-        self.action.setAutoDefault(False)
-        self.action.setCursor(Qt.PointingHandCursor)
-        self.col.addWidget(self.action)
-        self.set_spacious(False)
-
-    def set_spacious(self, spacious):
-        margin, gap, size = (24, 16, 56) if spacious else (12, 5, 35)
-        self.col.setContentsMargins(margin, margin, margin, margin)
-        self.col.setSpacing(gap)
-        self.mark.setFixedSize(size, size)
-        small = self.art.scaled((size - 9) * 2, (size - 9) * 2, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        small.setDevicePixelRatio(2)
-        self.mark.setPixmap(small)
-        self.heading.setStyleSheet('font-size:22px' if spacious else 'font-size:18px')
-        for number, text in self.steps:
-            size = 26 if spacious else 19
-            number.setFixedSize(size, size)
-            number.setStyleSheet(f'background:#222e40; border-radius:{size//2}px')
-            text.setStyleSheet('font-size:15px' if spacious else 'font-size:14px')
-        self.action.setFixedHeight(43 if spacious else 36)
+from gpm_api import Profile
+from theme import DropDown, icon
+from widgets import Entry, Grid, btn, hbox, label, vbox
 
 
 class NativePanel(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
-        # Keep the same minimum while switching between compact and roomy layouts.
-        self.setMinimumHeight(184)
-        self.sender = _Device(True, 'Máy gửi', (
-            'Chọn các profile trong GPM-Login.',
-            'Bấm “Xuất bằng GPM” bên dưới.',
-            'Chọn nơi lưu rồi gửi nguyên tệp ZIP.',
-        ), 'Xuất bằng GPM')
-        self.receiver = _Device(False, 'Máy nhận', (
-            'Bấm “Nhập bằng GPM” bên dưới.',
-            'Chọn “From ZIP file”, nhóm và “Local”.',
-            'Bấm “Import” rồi chọn tệp ZIP của GPM.',
-        ), 'Nhập bằng GPM')
-        self.export_btn = self.sender.action
-        self.import_btn = self.receiver.action
-        self.export_btn.setToolTip('Nếu chưa chọn profile, hãy chọn trong GPM-Login rồi bấm “Export profiles”.')
-        self.import_btn.setToolTip('Mở hộp thoại Import Profile trong GPM-Login')
+        self._busy = False
+        self._mode = 'idle'
+        self._online = False
+        self._message = ''
+        self.search = QLineEdit()
+        self.search.setPlaceholderText('Tìm tên hoặc thư mục…')
+        self.search.setToolTip('Tìm theo tên profile hoặc thư mục (Ctrl+F)')
+        self.search.setAccessibleName('Tìm profile')
+        self.search.addAction(icon('search', '#9cb0c9'), QLineEdit.LeadingPosition)
+        self.search.setClearButtonEnabled(True)
+        self.group = DropDown()
+        self.group.setFixedWidth(164)
+        self.group.setAccessibleName('Lọc theo nhóm')
+        self.group.currentTextChanged.connect(self.group.setToolTip)
+        self.table = Grid()
+        self.table.setColumnHidden(5, True)
+        self.table.setColumnWidth(3, 136)
+        self.table.verticalHeader().setDefaultSectionSize(32)
+        self.table.setAccessibleName('Danh sách profile GPM')
+        self.select_btn = btn('Chọn tất cả', lambda: self.table.choose_all(True, True), '', 'light')
+        self.select_btn.setToolTip('Chọn tất cả kết quả đang hiển thị (Ctrl+A)')
+        self.clear_btn = btn('Bỏ chọn', lambda: self.table.choose_all(False), '', 'light')
+        self.clear_btn.setToolTip('Bỏ chọn tất cả, kể cả các profile đang ẩn do bộ lọc')
+        self.empty = label('', 'dim')
+        self.empty.setAlignment(Qt.AlignCenter)
+        self.empty.setStyleSheet('background:#171e2c; border-radius:6px;')
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.table)
+        self.stack.addWidget(self.empty)
+        self.count = label('', 'count')
+        self.count.setToolTip('Tính cả các profile đã chọn đang ẩn do bộ lọc')
+        self.target_label = label('Nhóm tạm', 'strong')
+        self.target = DropDown()
+        self.target.setAccessibleName('Nhóm tạm')
+        self.target.setMinimumWidth(110)
+        self.target.setMaximumWidth(210)
+        self.target.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.target.currentTextChanged.connect(self.target.setToolTip)
+        self.target.currentIndexChanged.connect(self._refresh)
+        self.export_btn = QPushButton('Đồng bộ để nén')
+        self.export_btn.setObjectName('primary')
+        self.export_btn.setIcon(icon('pack', '#102d26'))
+        self.import_btn = QPushButton('Theo dõi nhập ZIP')
+        self.import_btn.setIcon(icon('unpack'))
+        self.restore_btn = QPushButton('Trả về nhóm gốc')
+        self.restore_btn.setObjectName('primary')
+        self.check_btn = QPushButton('Kiểm tra ngay')
+        self.finish_btn = QPushButton('Kết thúc')
+        self.cancel_btn = QPushButton('Dừng')
+        self.cancel_btn.setObjectName('danger')
+        self.cancel_btn.hide()
+        for button in (self.export_btn, self.import_btn, self.restore_btn, self.check_btn,
+                       self.finish_btn, self.cancel_btn):
+            button.setAutoDefault(False)
+            button.setCursor(Qt.PointingHandCursor)
+            button.setFixedHeight(36)
         self.feedback = label('', 'info')
         self.feedback.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        self.feedback.setAlignment(Qt.AlignCenter)
         self.feedback.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.spacious = False
         col = vbox(self, 0, 7)
-        col.addLayout(hbox((self.sender, 1), (self.receiver, 1), gap=12), 1)
+        col.addLayout(hbox((self.search, 1), self.group, self.select_btn, self.clear_btn, gap=8))
+        col.addWidget(self.stack, 1)
+        self.summary = label('', 'count')
+        self.summary.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        col.addLayout(hbox(self.count, (self.summary,1), self.target_label, (self.target,1),
+                           self.import_btn, self.export_btn, self.restore_btn, self.check_btn,
+                           self.finish_btn, self.cancel_btn, gap=7))
         col.addWidget(self.feedback)
-        self.set_message('Nếu GPM chưa có lựa chọn, hãy chọn profile rồi bấm “Export profiles” ngay trong GPM.')
+        self.search.textChanged.connect(self._filter)
+        self.group.currentIndexChanged.connect(self._filter)
+        self.table.changed.connect(self._refresh)
+        self.set_mode('idle')
+        self.populate([])
+
+    def set_targets(self, groups: dict[str, str], online: bool):
+        self._online = online
+        previous = self.target.currentData()
+        with QSignalBlocker(self.target):
+            self.target.clear()
+            for gid, name in sorted(groups.items(), key=lambda row: row[1].casefold()):
+                self.target.addItem(name, gid)
+            if not groups:
+                self.target.addItem('Chưa có nhóm trống', '')
+            self.target.setCurrentIndex(max(0, self.target.findData(previous)))
+        self.target.setToolTip(self.target.currentText())
+        self._refresh()
+
+    def set_mode(self, mode, summary=''):
+        self._mode = mode
+        idle = mode == 'idle'
+        for widget in (self.count, self.select_btn, self.clear_btn, self.import_btn,
+                       self.export_btn, self.target_label, self.target):
+            widget.setVisible(idle)
+        self.summary.setVisible(not idle)
+        self.summary.setText(summary)
+        self.summary.setToolTip(escape(summary))
+        self.restore_btn.setVisible(mode == 'pending')
+        self.check_btn.setVisible(mode == 'watch')
+        self.finish_btn.setVisible(mode == 'watch')
+        self._refresh()
+
+    def populate(self, profiles: list[Profile]):
+        entries = []
+        for profile in profiles:
+            browser = (profile.browser + ' ' + profile.version.split('.')[0]).strip() or '—'
+            values = [profile.name, browser, profile.group or 'Chưa có nhóm', profile.folder or '—', '']
+            pic = 'chrome' if profile.browser.casefold() in ('chrome', 'chromium') else 'browser'
+            entries.append(Entry(profile.id, values, profile, pic=pic))
+        with QSignalBlocker(self.search), QSignalBlocker(self.group):
+            self.search.clear()
+            self.group.clear()
+            self.group.addItem('Tất cả nhóm', '')
+            for group in sorted({entry.values[2] for entry in entries}, key=str.casefold):
+                self.group.addItem(group, group)
+            self.group.setToolTip(self.group.currentText())
+        # Qt preserves row visibility across clearContents() when the row count stays the same.
+        self.table.setRowCount(0)
+        self.table.populate(entries)
+
+    def selected_profiles(self) -> list[Profile]:
+        return [entry.data for entry in self.table.selected()]
+
+    def _filter(self):
+        self.table.filter_rows(self.search.text(), self.group.currentData() or '')
+
+    def _refresh(self):
+        total = len(self.table.entries)
+        selected = len(self.table.selected())
+        visible = any(not self.table.isRowHidden(i) for i in range(total))
+        self.count.setText(f'Đã chọn {selected} / {total}')
+        if not visible:
+            self.empty.setText('Không tìm thấy profile phù hợp.' if total else 'Chưa có profile từ GPM-Login.')
+        self.stack.setCurrentWidget(self.table if visible else self.empty)
+        self.select_btn.setEnabled(not self._busy and visible and self.table.hd.state != 2)
+        self.clear_btn.setEnabled(not self._busy and selected > 0)
+        enabled = not self._busy and self._online
+        self.table.blocked = self._busy or self._mode != 'idle'
+        self.target.setEnabled(enabled and bool(self.target.currentData()))
+        self.export_btn.setEnabled(enabled and selected > 0 and bool(self.target.currentData()))
+        self.import_btn.setEnabled(enabled)
+        self.restore_btn.setEnabled(enabled)
+        self.check_btn.setEnabled(not self._busy)
+        self.finish_btn.setEnabled(not self._busy)
+
+    def set_busy(self, busy: bool):
+        self._busy = busy
+        for control in (self.search, self.group):
+            control.setEnabled(not busy)
+        if not busy:
+            self.cancel_btn.hide()
+        self._refresh()
 
     def set_message(self, text, error=False):
         self._message = text
@@ -123,9 +176,4 @@ class NativePanel(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        spacious = self.height() >= 365 and self.width() >= 760
-        if self.spacious != spacious:
-            self.spacious = spacious
-            for device in (self.sender, self.receiver):
-                device.set_spacious(spacious)
         self._render_message()
