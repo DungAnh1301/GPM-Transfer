@@ -118,6 +118,48 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(target, created)
         self.assertTrue((created / self.example).is_file())
 
+    def test_source_check_skips_empty_filtered_and_zero_byte_data(self):
+        other = Profile('43', 'Empty', 'other', 'Chrome', '142', 'A')
+        folder = self.source / other.folder / 'Default'
+        folder.mkdir(parents=True)
+        state = Discovery(12345, self.source, [other, self.profile])
+        for filename in (None, 'example.txt', 'Bookmarks'):
+            with self.subTest(filename=filename):
+                if filename:
+                    (folder / filename).write_bytes(b'' if filename == 'Bookmarks' else b'ignored')
+                with patch.object(archive, '_open_read', side_effect=AssertionError('unexpected read')):
+                    status = transfer.source_status(state)
+                self.assertEqual(status[other.id], (folder.parent, transfer.NO_FILES))
+                self.assertEqual(status[self.profile.id], (self.folder, 'Sẵn sàng'))
+                with self.assertRaisesRegex(ValueError, 'Empty'):
+                    transfer.archive_profile(other, state, self.out, progress, keep_going)
+                self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_preflight_errors_are_separate_from_empty_and_can_cancel(self):
+        with patch.object(archive, 'scan_source', side_effect=PermissionError):
+            status = transfer.source_status(self.source_state)
+        self.assertEqual(status[self.profile.id], (self.folder, transfer.UNREADABLE))
+        with self.assertRaises(archive.Cancelled):
+            transfer.source_status(self.source_state, lambda: True)
+
+    def test_restore_never_registers_an_empty_or_filtered_legacy_profile(self):
+        folder = self.base / 'legacy'
+        folder.mkdir()
+        restore = transfer.Restore(self.state)
+        for filename in (None, 'example.txt', 'Bookmarks'):
+            with self.subTest(filename=filename):
+                if filename:
+                    (folder / filename).write_bytes(b'' if filename == 'Bookmarks' else b'ignored')
+                path = archive.pack(folder, self.out, {'name': 'Empty', 'browser': 'Chrome'}, progress, keep_going)
+                with self.assertRaisesRegex(ValueError, 'Empty'):
+                    restore.restore(path, archive.inspect_zip(path), progress, keep_going)
+                with self.assertRaisesRegex(ValueError, 'Empty'):
+                    archive.extract(path, self.base / 'extract', progress, keep_going,
+                                    include=transfer.portable_entry, save_info=True)
+                self.assertFalse((self.base / 'extract').exists())
+                self.http.assert_not_called()
+                self.assertEqual(set(self.root.iterdir()), {self.old, self.marker})
+
     def test_failed_move_recreates_empty_api_directory(self):
         path, info = self.pack()
         created = self.root / 'new'

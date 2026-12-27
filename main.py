@@ -66,8 +66,8 @@ class Worker(QThread):
 
 def read_gpm(worker,port,root):
     state = discover(port, root, worker.message.emit)
-    worker.message.emit('Đang đối chiếu các thư mục trên máy…')
-    return state, transfer.source_status(state)
+    worker.message.emit('Đang kiểm tra thư mục, dấu trang và từ điển…')
+    return state, transfer.source_status(state, worker.stop.is_set)
 
 
 def load_files(worker, files):
@@ -77,11 +77,18 @@ def load_files(worker, files):
             break
         worker.message.emit(f'Đang kiểm tra gói {i+1}/{len(files)}  ·  {path.name}')
         try:
-            profiles = profile_bundle.inspect_file(path)
+            profiles, sizes = profile_bundle.preview_file(path, worker.stop.is_set)
             for index, info in enumerate(profiles):
                 browser = (info['browser'] + ' ' + info['version'].split('.')[0]).strip()
-                values = [info['name'], browser, pretty_bytes(info['bytes']), path.name, 'Sẵn sàng']
-                rows.append(Entry(f'{path}|{index}', values, (path, profiles, index), str(path), True, True, 'zip'))
+                ready = sizes[index] > 0
+                status = 'Sẵn sàng' if ready else ('Chỉ có thông tin' if not info['files'] else transfer.NO_FILES)
+                detail = str(path)
+                if not ready:
+                    detail += '\nKhông có dấu trang hoặc từ điển để nhập. Hãy kiểm tra lại máy gửi.'
+                values = [info['name'], browser, pretty_bytes(sizes[index]), path.name, status]
+                rows.append(Entry(f'{path}|{index}', values, (path, profiles, index), detail, ready, ready, 'zip'))
+        except archive.Cancelled:
+            break
         except Exception as exc:
             rows.append(Entry(str(path), [path.stem, '—', '—', path.name, 'Gói không hợp lệ'],
                               (path, None, 0), str(exc), False, False, 'zip'))
@@ -210,7 +217,7 @@ class MainWindow(QMainWindow):
         help_btn.setFixedWidth(36)
         col.addLayout(hbox(brand,label('GPM Transfer','title'),self.indicator,1,self.reload,self.settings,help_btn,gap=9))
         self.tabs = QButtonGroup(self)
-        self.tabpack=btn('Nén profile',lambda:self.switch(0),'pack','tab')
+        self.tabpack=btn('Nén dữ liệu',lambda:self.switch(0),'pack','tab')
         self.tabunpack=btn('Giải nén',lambda:self.switch(1),'unpack','tab')
         for n,b in enumerate((self.tabpack,self.tabunpack)):
             self.tabs.addButton(b,n)
@@ -600,11 +607,13 @@ class MainWindow(QMainWindow):
         self.remove_btn.setEnabled(not busy and bool(self.unpack.selected()))
         self.clear_files.setEnabled(not busy and bool(self.unpack.entries))
         self.hint.setText({
-            'pack':f'Một {self.format_box.currentData().upper()} gồm thông tin profile, dấu trang và từ điển. Bạn cần đăng nhập lại trên máy nhận.',
+            'pack':'Chỉ nén dấu trang, từ điển và thông tin cơ bản. Để chuyển profile, dùng Export profiles và Import trong GPM-Login.',
             'unpack':'Chế độ này chỉ lưu ra thư mục riêng. Để hiện trong GPM, chọn “Tạo profile mới trong GPM”.',
             'gpm':('GPM sẽ cấp thư mục cho từng profile mới. Tên trùng được thêm số. Hãy đặt lại proxy và đăng nhập.'
                    if linked else 'Hãy mở GPM-Login rồi bấm Tải lại. Nếu cần, chọn thư mục lưu profile trong Thiết lập.')
         }[a])
+        if n == 1 and any(not e.enabled and e.data[1] is not None for e in grid.entries):
+            self.hint.setText('Mục 0 B không có dữ liệu để nhập. Để chuyển profile, dùng Export profiles và Import trong GPM-Login.')
 
     def filter(self,*args):
         self.pack.filter_rows(self.search.text(),self.group.currentData() or '')
@@ -755,11 +764,16 @@ class MainWindow(QMainWindow):
         for p in s.profiles:
             location,st=statuses[p.id]
             ready=st=='Sẵn sàng'
+            detail = str(location) if location else 'Không có thư mục trên máy này. Kiểm tra Thiết lập.'
+            if st == transfer.NO_FILES:
+                detail += '\nĐã tìm thấy thư mục nhưng không có dấu trang hoặc từ điển có dữ liệu.'
+            elif st == transfer.UNREADABLE:
+                detail += '\nKhông thể kiểm tra tệp. Kiểm tra quyền đọc và các liên kết trong thư mục.'
             pic='chrome' if p.browser.casefold() in ('chrome','chromium') else 'browser'
             version=(p.browser+' '+p.version.split('.')[0]).strip() or '—'
             entries.append(Entry(p.id,[p.name,version,p.group or 'Chưa có nhóm',
                 Path(p.folder).name if p.folder else '—',st],p,
-                str(location) if location else 'Không có thư mục trên máy này. Kiểm tra Thiết lập.',
+                detail,
                 ready,ready and p.id in previous,pic))
         self.pack.populate(entries)
         self.filter()
@@ -768,7 +782,8 @@ class MainWindow(QMainWindow):
             self.empty_texts[0].setText('Bạn có thể dùng tab Giải nén để đưa profile từ máy khác vào GPM.')
         found=sum(bool(v[0]) for v in statuses.values())
         if s.root:
-            self.say(f'Đã tìm thấy {found:,}/{len(entries):,} thư mục profile trên máy này.'.replace(',','.'))
+            ready_count = sum(e.enabled for e in entries)
+            self.say(f'Tìm thấy {found:,}/{len(entries):,} thư mục  ·  {ready_count:,} profile có thể nén.'.replace(',','.'))
         else:
             self.say('Chưa dò được thư mục. Bấm Thiết lập và chọn thư mục chứa profile_data.db.')
 
@@ -781,17 +796,23 @@ class MainWindow(QMainWindow):
             return
         self.switch(1)
         existing={e.data[0] for e in self.unpack.entries if e.enabled}
-        self.unpack.populate([e for e in self.unpack.entries if e.enabled or e.data[0] not in paths])
         files=list(dict.fromkeys(p for p in paths if p not in existing))
         if not files:
             self.say('Các tệp này đã có trong danh sách.')
             return
+        self.unpack.populate([e for e in self.unpack.entries if e.data[0] not in files])
         self.job(lambda w:load_files(w,files),self.files_ready)
 
     def files_ready(self,entries):
         self.unpack.populate(self.unpack.entries+entries)
-        errors=[f'{e.key}\n{e.detail}' for e in entries if not e.enabled]
-        self.say(f'Đã thêm {len(entries)-len(errors)} profile.'+ (f'  ·  {len(errors)} tệp lỗi. Xem kết quả để biết chi tiết.' if errors else ''))
+        errors=[f'{e.values[0]}  ·  {e.values[-1]}\n{e.detail}' for e in entries if not e.enabled]
+        empty = sum(not e.enabled and e.data[1] is not None for e in entries)
+        message = f'{len(entries)-len(errors)} profile có thể nhập'
+        if empty:
+            message += f'  ·  {empty} mục không có dữ liệu phù hợp'
+        if len(errors) > empty:
+            message += f'  ·  {len(errors)-empty} tệp lỗi'
+        self.say(message)
         if errors:
             self.report=errors
             self.details.setEnabled(True)

@@ -1,4 +1,21 @@
-GPM Transfer 1.2.0  |  Chuyển profile bằng một tệp RAR hoặc ZIP
+GPM Transfer 1.2.1  |  Chuyển dấu trang và từ điển bằng một tệp RAR hoặc ZIP
+
+ĐỂ CHUYỂN PROFILE BẰNG GPM-LOGIN 4.3
+
+Trong GPM-Login, chọn profile trên máy gửi rồi bấm “Export profiles”.
+Chuyển tệp đó qua kênh riêng. Trên máy nhận, bấm “Import” trong GPM-Login.
+Thử một profile trước và giữ bản gốc cho đến khi kiểm tra xong.
+
+GPM Transfer chỉ chuyển dấu trang, từ điển và thông tin cơ bản. Khi nhập vào
+GPM, ứng dụng tạo profile mới và bạn cần đăng nhập lại.
+
+KHI THẤY 0 B
+
+• “Không có tệp phù hợp” nghĩa là tool đã tìm thấy thư mục nhưng không có
+  dấu trang hoặc từ điển có dữ liệu để chuyển. Bấm “Tải lại” sau khi bổ sung.
+• “Chỉ có thông tin” nghĩa là gói cũ chỉ chứa thông tin mô tả profile.
+  Không thể lấy lại tệp còn thiếu từ gói đó. Hãy kiểm tra bản gốc ở máy gửi.
+  Bạn vẫn có thể nhập các mục có dữ liệu trong cùng gói.
 
 Nếu còn gói mã hóa cần giữ từ bản 1.1.0, hãy mở bản cũ và bấm “Lưu về máy”
 để lấy tệp RAR hoặc ZIP trước khi nâng cấp.
@@ -7,8 +24,8 @@ MÁY GỬI
 
 1. Mở GPM-Login. Đóng trình duyệt của các profile cần chuyển rồi bấm
    “Tải lại” trong GPM Transfer.
-2. Vào “Nén profile”, tìm theo tên hoặc lọc theo nhóm. “Chọn tất cả” chọn
-   các kết quả đang hiển thị. Những mục đã chọn vẫn được giữ khi đổi bộ lọc.
+2. Vào “Nén dữ liệu”, tìm theo tên hoặc lọc theo nhóm. “Chọn tất cả” chọn
+   các mục có thể nén đang hiển thị. Các mục đã chọn được giữ khi đổi bộ lọc.
    Kiểm tra số “Đã chọn” trước khi nén.
 3. Chọn “Gộp 1 tệp RAR” nếu đã cài WinRAR hoặc chọn “Gộp 1 tệp ZIP”.
    Chọn nơi lưu ngoài thư mục dữ liệu GPM rồi bấm “Nén đã chọn”.
@@ -25,7 +42,7 @@ MÁY NHẬN
 1. Mở GPM-Login và GPM Transfer. Kéo thả gói RAR hoặc ZIP vào cửa sổ
    GPM Transfer hoặc vào “Giải nén” rồi bấm “Thêm tệp”. Chỉ mở gói từ
    nguồn tin cậy. Không cần cài WinRAR hoặc tách gói trước.
-2. Mọi profile trong gói được chọn sẵn. Bỏ chọn các mục không cần nhập.
+2. Chỉ các mục có dữ liệu mới được chọn sẵn. Bỏ chọn các mục không cần nhập.
 3. Chọn “Tạo profile mới trong GPM”, kiểm tra thư mục đích rồi bấm
    “Tạo trong GPM” và xác nhận. GPM cấp thư mục mới cho từng profile.
    Tên trùng được thêm số. Bấm “Tải lại” để kiểm tra kết quả.
@@ -43,7 +60,6 @@ DỮ LIỆU VÀ GIỚI HẠN
   GPM Transfer, ứng dụng cũng chỉ nhập những mục được hỗ trợ.
 • Khi tạo RAR, cần chỗ trống cho các ZIP tạm và tệp RAR cuối. Ứng dụng kiểm
   tra toàn bộ gói trước khi nhập. Bấm “Dừng” để ngừng xử lý các mục còn lại.
-• Với tệp “Export profiles” của GPM-Login, dùng “Import” trong GPM-Login.
 
 CẬP NHẬT VÀ XỬ LÝ SỰ CỐ
 

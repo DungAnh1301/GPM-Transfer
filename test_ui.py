@@ -9,6 +9,8 @@ from unittest.mock import patch
 os.environ['QT_QPA_PLATFORM']='offscreen'
 from PySide6.QtCore import QSettings, Qt, QUrl
 from PySide6.QtTest import QTest
+import archive_engine as archive
+import profile_bundle
 import rar_bundle
 import transfer
 from gpm_api import Discovery, Profile
@@ -160,6 +162,94 @@ class UITest(unittest.TestCase):
 
     def test_zip_bundle(self):
         self.check_bundle('zip')
+
+    def test_reload_drops_empty_profiles_from_selection_and_select_all(self):
+        w = self.win
+        unsupported, zero = self.state.profiles[:2]
+        w.pack.toggle(0)
+        w.pack.toggle(1)
+        self.assertEqual(len(w.pack.selected()), 2)
+        folder = self.state.root / unsupported.folder / 'Default'
+        (folder / 'Bookmarks').rename(folder / 'example.txt')
+        (self.state.root / zero.folder / 'Default' / 'Bookmarks').write_bytes(b'')
+        w.reload.click()
+        self.wait_idle()
+        self.assertEqual(w.pack.rowCount(), len(self.state.profiles))
+        self.assertEqual(w.pack.selected(), [])
+        self.assertFalse(w.go.isEnabled())
+        for profile in (unsupported, zero):
+            row = w.pack.bykey[profile.id]
+            self.assertFalse(w.pack.entries[row].enabled)
+            w.pack.toggle(row)
+            self.assertFalse(w.go.isEnabled())
+        w.pack.head_click(0)
+        self.assertEqual({e.key for e in w.pack.selected()}, {p.id for p in self.state.profiles[2:]})
+        self.screenshot('skip-empty-sources')
+
+    def test_empty_legacy_zip_stays_visible_but_cannot_be_imported(self):
+        w = self.win
+        empty = self.base / 'Empty'
+        empty.mkdir()
+        old = archive.pack(empty, self.base / 'Legacy', {'name': 'Trống', 'browser': 'Chrome'},
+                           lambda *_: None, lambda: False)
+        self.assertEqual(archive.inspect_zip(old)['files'], 0)
+        w.add_files([old])
+        self.wait_idle()
+        self.assertEqual(w.action(), 'gpm')
+        self.assertEqual(w.unpack.rowCount(), 1)
+        self.assertTrue(w.unpack.isVisible())
+        self.assertFalse(w.unpack.isRowHidden(0))
+        self.assertFalse(w.unpack.entries[0].enabled)
+        w.unpack.toggle(0)
+        w.unpack.head_click(0)
+        self.assertEqual(w.unpack.selected(), [])
+        self.assertFalse(w.go.isEnabled())
+        self.screenshot('empty-legacy-zip')
+        w.go.click()
+        self.confirm.assert_not_called()
+        self.restore.assert_not_called()
+        self.assertTrue(old.is_file())
+
+    def test_mixed_legacy_bundle_only_extracts_nonempty_profile(self):
+        w = self.win
+        empty, valid = self.state.profiles[:2]
+        folder = self.base / 'Empty'
+        folder.mkdir()
+        original = transfer.archive_profile
+
+        def legacy_pack(profile, state, output, progress, cancelled, active=None):
+            if profile == empty:
+                return archive.pack(folder, output, {'name': profile.name, 'browser': profile.browser},
+                                    progress, cancelled)
+            return original(profile, state, output, progress, cancelled, active)
+
+        # Reproduce the old writer for the empty child only. The reader and UI are real.
+        with patch.object(transfer, 'archive_profile', legacy_pack):
+            path = profile_bundle.pack([empty, valid], self.state, self.base / 'Legacy', 'zip',
+                                       lambda *_: None, lambda: False)
+        w.add_files([path])
+        self.wait_idle()
+        self.assertEqual([e.values[0] for e in w.unpack.entries], [empty.name, valid.name])
+        self.assertEqual([e.enabled for e in w.unpack.entries], [False, True])
+        self.assertEqual([e.values[0] for e in w.unpack.selected()], [valid.name])
+        w.add_files([path])
+        self.wait_idle()
+        self.assertEqual([(e.values[0], e.enabled) for e in w.unpack.entries],
+                         [(empty.name, False), (valid.name, True)])
+        w.unpack.choose_all(False)
+        w.unpack.head_click(0)
+        self.assertEqual([e.values[0] for e in w.unpack.selected()], [valid.name])
+        w.mode.setCurrentIndex(w.mode.findData('unpack'))
+        self.assertTrue(w.go.isEnabled())
+        self.screenshot('mixed-legacy-bundle')
+        w.go.click()
+        self.wait_idle()
+        output = self.base / 'Outputs'
+        self.assertEqual([p.name for p in output.iterdir()], [valid.name], w.report)
+        self.assertEqual((output / valid.name / 'Default' / 'Bookmarks').read_text(encoding='utf-8'),
+                         valid.name + '  Thử nghiệm')
+        self.assertTrue(path.is_file())
+        self.restore.assert_not_called()
 
     def test_result_actions_handle_moved_files_and_explorer_failure(self):
         w = self.win

@@ -1,6 +1,16 @@
-# GPM Transfer 1.2.0
+# GPM Transfer 1.2.1
 
-Chọn nhiều profile GPM-Login trên Windows 10/11 x64, nén thành **một tệp RAR hoặc ZIP** rồi chuyển tệp sang máy khác. Máy nhận có thể nhập một phần hoặc toàn bộ gói. GPM Transfer không yêu cầu tài khoản hay ghép nối hai máy.
+GPM Transfer gộp **dấu trang và từ điển cá nhân** của nhiều profile vào một tệp RAR hoặc ZIP trên Windows 10/11 x64. Gói kèm tên, nhóm, loại và phiên bản trình duyệt. Khi nhập vào GPM, ứng dụng tạo profile mới rồi đặt các tệp được hỗ trợ vào đó. Bạn cần đăng nhập lại.
+
+**Muốn chuyển profile bằng GPM-Login 4.3?** Chọn các profile trong GPM-Login trên máy gửi, bấm **Export profiles**. Chuyển tệp do GPM xuất qua kênh riêng và chọn **Import** trong GPM-Login trên máy nhận. Thử một profile trước và giữ bản gốc để đối chiếu. GPM Transfer dùng định dạng riêng.
+
+## Vì sao thấy thư mục mà không nén được?
+
+GPM-Login có thể trả về một thư mục chứa nhiều tệp nhưng không có dấu trang hoặc từ điển nào có dữ liệu. GPM Transfer báo **Không có tệp phù hợp** và bỏ qua mục này khi chọn tất cả. **Thiếu thư mục** và **Không đọc được** là hai tình trạng khác.
+
+Với gói cũ, **Chỉ có thông tin** nghĩa là gói còn thông tin mô tả profile nhưng không có tệp dữ liệu. Mục 0 B bị khóa để tránh tạo profile trống. Bạn vẫn có thể nhập các mục hợp lệ khác trong cùng gói. Nếu cần chuyển lại, hãy dùng dữ liệu gốc trên máy gửi.
+
+Tài liệu GPM-Login v4 mô tả [đường dẫn lưu profile](https://duys-organization-7.gitbook.io/gpm-login-document/api-document/danh-sach-profiles) và phân biệt [bản ghi trong cơ sở dữ liệu với dữ liệu tại nơi lưu](https://duys-organization-7.gitbook.io/gpm-login-document/api-document/xoa-profile). Giải nén vào thư mục riêng chỉ lưu các tệp ra đĩa.
 
 > **Trước khi nâng từ 1.1.0**, nếu còn gói mã hóa cần giữ, hãy mở bản cũ và bấm **Lưu về máy** để lấy tệp RAR hoặc ZIP. Bản 1.2.0 chỉ mở RAR và ZIP của GPM Transfer.
 
@@ -8,11 +18,11 @@ Chọn nhiều profile GPM-Login trên Windows 10/11 x64, nén thành **một t�
 
 Tải [bộ cài Windows](https://github.com/DungAnh1301/GPM-Transfer/releases/latest/download/GPM-Transfer-Setup.exe) hoặc [bản chạy trực tiếp](https://github.com/DungAnh1301/GPM-Transfer/releases/latest/download/GPM-Transfer.exe). Bộ cài tạo lối tắt trên Desktop và menu Start cho người dùng hiện tại, không cần quyền quản trị. Nhấn **F1** để xem [hướng dẫn sử dụng](HUONG_DAN.txt).
 
-## Chuyển profile
+## Chuyển dấu trang và từ điển bằng GPM Transfer
 
 1. **Nén trên máy gửi.** Mở GPM-Login và đóng trình duyệt của các profile cần chuyển. Trong GPM Transfer, bấm **Tải lại**, chọn profile, định dạng và nơi lưu ngoài thư mục dữ liệu GPM. Bấm **Nén đã chọn**. Chọn ZIP nếu máy gửi chưa cài WinRAR.
 2. **Chuyển tệp.** Bấm **Sao chép tệp** rồi nhấn **Ctrl+V** trong ứng dụng hỗ trợ dán tệp. Hoặc bấm **Hiện tệp đã nén** để mở File Explorer với gói đã chọn sẵn. Chuyển nguyên gói qua kênh riêng hoặc USB.
-3. **Nhập trên máy nhận.** Mở GPM-Login và GPM Transfer. Kéo thả gói vào cửa sổ hoặc vào **Giải nén** và bấm **Thêm tệp**. Bỏ chọn các profile không cần, chọn **Tạo profile mới trong GPM** rồi bấm **Tạo trong GPM**. Máy nhận không cần WinRAR.
+3. **Nhập trên máy nhận.** Mở GPM-Login và GPM Transfer. Kéo thả gói vào cửa sổ hoặc vào **Giải nén** và bấm **Thêm tệp**. Chỉ những mục có dữ liệu mới được chọn sẵn. Bỏ chọn các profile không cần, chọn **Tạo profile mới trong GPM** rồi bấm **Tạo trong GPM**. Máy nhận không cần WinRAR.
 
 GPM cấp thư mục mới cho mỗi profile. Tên trùng được thêm số. Giữ bản gốc đến khi kiểm tra xong. Nếu chỉ cần lấy tệp, chọn **Giải nén ra thư mục**. Chế độ này hoạt động ngoại tuyến, không thêm profile vào GPM.
 

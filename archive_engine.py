@@ -100,7 +100,8 @@ def _unchanged(path, st, fd=None):
         raise ValueError(f'Dữ liệu đã thay đổi trong lúc nén: {path.name}. Hãy đóng profile và thử lại.')
 
 
-def _scan(root, cancelled, include=None):
+def scan_source(root, cancelled, include=None):
+    """Return the entries and bytes that packing would use, without reading file contents."""
     stack, result = [root], []
     while stack:
         _check(cancelled)
@@ -109,10 +110,11 @@ def _scan(root, cancelled, include=None):
         result.append((path, st))
         if stat.S_ISDIR(st.st_mode):
             names = set()
+            parent = path.relative_to(root).parts
             with os.scandir(path) as entries:
                 for entry in entries:
                     _check(cancelled)
-                    if include and not include(path.relative_to(root).parts + (entry.name,),
+                    if include and not include(parent + (entry.name,),
                                                entry.is_dir(follow_symlinks=False)):
                         continue
                     _validate_parts((entry.name,))
@@ -121,7 +123,7 @@ def _scan(root, cancelled, include=None):
                         raise ValueError('Thư mục có tên tệp trùng nhau trên Windows.')
                     names.add(key)
                     stack.append(Path(entry.path))
-    return result
+    return result, sum(s.st_size for _, s in result if stat.S_ISREG(s.st_mode))
 
 
 def _copy(reader, writer, size, done, total, progress, cancelled):
@@ -166,9 +168,10 @@ def pack(source: Path, out_dir: Path, metadata: dict, progress, cancelled, *, in
     content = json.dumps(_FORMAT | meta, ensure_ascii=False).encode('utf-8')
     if len(content) > _MAX_META:
         raise ValueError('Thông tin ZIP quá dài.')
+    entries, total = scan_source(src, cancelled, include)
+    if include is not None and not total:
+        raise ValueError(f'“{meta["name"]}” không có tệp phù hợp để nén. Hãy tải lại danh sách.')
     out = _path(out_dir, create=True)
-    entries = _scan(src, cancelled, include)
-    total = sum(s.st_size for _, s in entries if stat.S_ISREG(s.st_mode))
     done = 0
     progress(done, total)
     with tempfile.TemporaryDirectory(dir=out, prefix='.gpm-pack-') as stage:
@@ -250,14 +253,21 @@ def inspect_zip(path: Path) -> dict:
         return _inspect(zf, lambda: False)[0]
 
 
+def selected_entries(entries, include):
+    if include:
+        entries = [(info, parts) for info, parts in entries if include(parts, info.is_dir())]
+    return entries, sum(info.file_size for info, _ in entries)
+
+
 def extract(path: Path, out_dir: Path, progress, cancelled, *, include=None, save_info=False) -> Path:
     _check(cancelled)
     with _open_read(_path(path)) as f, zipfile.ZipFile(f) as zf:
         meta, entries = _inspect(zf, cancelled)
+        entries, total = selected_entries(entries, include)
+        if include is not None and not total:
+            raise ValueError(f'“{meta["name"]}” không có dữ liệu phù hợp để nhập. Hãy kiểm tra gói gốc.')
         out = _path(out_dir, create=True)
-        if include:
-            entries = [(info, parts) for info, parts in entries if include(parts, info.is_dir())]
-        total, done = sum(info.file_size for info, _ in entries), 0
+        done = 0
         if total > shutil.disk_usage(out).free:
             raise OSError('Không đủ dung lượng trống để giải nén.')
         progress(done, total)

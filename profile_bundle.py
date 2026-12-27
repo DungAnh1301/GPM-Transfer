@@ -138,11 +138,12 @@ def _read(path, cancelled):
     with archive._open_read(archive._path(path)) as stream:
         if path.suffix.lower() == '.rar':
             records, metadata = _parse(rar_bundle.read_manifest(path))
-            yield None, records, metadata
+            yield None, records, metadata, None
             return
         with zipfile.ZipFile(stream) as outer:
             if _MANIFEST not in outer.namelist():
-                yield outer, None, [archive._inspect(outer, cancelled)[0]]
+                meta, entries = archive._inspect(outer, cancelled)
+                yield outer, None, [meta], entries
                 return
             members = outer.infolist()
             if len(members) > _MAX_PROFILES + 1 or outer.getinfo(_MANIFEST).file_size > _MAX_MANIFEST:
@@ -159,13 +160,21 @@ def _read(path, cancelled):
             sizes = {info.filename: info.file_size for info in members}
             if any(sizes.get(_name(i)) != row['size'] for i, row in enumerate(records)):
                 raise ValueError(_INVALID)
-            yield outer, records, metadata
+            yield outer, records, metadata, None
 
 
 def inspect_file(path: Path) -> list[dict]:
     """Read just the manifest and index. Payloads are checked before use."""
-    with _read(path, lambda: False) as (_, _, metadata):
+    with _read(path, lambda: False) as (_, _, metadata, _):
         return metadata
+
+
+def preview_file(path: Path, cancelled):
+    """Keep original metadata for verification, show only usable bytes for legacy ZIPs."""
+    with _read(path, cancelled) as (_, _, metadata, legacy):
+        if legacy is not None:
+            return metadata, [archive.selected_entries(legacy, transfer.portable_entry)[1]]
+        return metadata, [row['bytes'] if row['files'] else 0 for row in metadata]
 
 
 def _verify(zf, expected, progress, cancelled):
@@ -193,7 +202,7 @@ def _verify(zf, expected, progress, cancelled):
 @contextmanager
 def open_profiles(path: Path, expected: list[dict], staging_parent: Path, progress, cancelled):
     """Yield clean, ordered ZIP paths for the lifetime of the context only."""
-    with _read(path, cancelled) as (outer, records, metadata):
+    with _read(path, cancelled) as (outer, records, metadata, _):
         if metadata != expected:
             raise ValueError('Gói đã thay đổi. Vui lòng chọn lại tệp.')
         total = len(metadata) * 1000

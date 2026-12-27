@@ -83,6 +83,29 @@ class ProfileBundleTests(unittest.TestCase):
         with patch.object(zipfile, 'ZIP64_LIMIT', 250):
             self.round_trip(30, 'zip')
 
+    def test_disappearing_data_prevents_partial_zip_or_rar(self):
+        rows = self.make(3)
+        self.assertTrue(all(st == 'Sẵn sàng' for _, st in transfer.source_status(self.state).values()))
+        (self.root / rows[-1].folder / 'Bookmarks').unlink()
+        for kind in ('zip', 'rar'):
+            with self.subTest(kind=kind), patch.object(rar_bundle, 'create') as create:
+                with self.assertRaisesRegex(ValueError, rows[-1].name):
+                    bundle.pack(rows, self.state, self.dest, kind, ignore, running)
+                create.assert_not_called()
+                self.assertEqual(list(self.dest.iterdir()), [])
+
+    def test_legacy_preview_counts_only_importable_bytes_and_preserves_manifest(self):
+        row = self.make(1)[0]
+        folder = self.root / row.folder
+        (folder / 'example.txt').write_bytes(b'ignored')
+        for expected in (1, 0):
+            path = archive.pack(folder, self.dest, {'name': row.name}, ignore, running)
+            meta, sizes = bundle.preview_file(path, running)
+            self.assertEqual(meta, [archive.inspect_zip(path)])
+            self.assertEqual(sizes, [expected])
+            self.assertGreater(meta[0]['bytes'], expected)
+            (folder / 'Bookmarks').write_bytes(b'')
+
     @unittest.skipUnless(rar_bundle.can_create(), 'Creating RAR requires WinRAR')
     def test_100_rar_profiles_without_winrar_on_destination(self):
         self.round_trip(100, 'rar')

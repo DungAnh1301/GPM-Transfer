@@ -110,8 +110,8 @@ class RowPaint(QStyledItemDelegate):
                 font.setWeight(font.Weight.DemiBold)
             elif idx.column() == self.parent().columnCount()-1:
                 fg = (ACCENT if text in ('Sẵn sàng', 'Đã nén', 'Đã giải nén', 'Đã tạo mới') else
-                      '#ff9398' if text in ('Lỗi', 'Thiếu thư mục', 'Gói không hợp lệ') else
-                      '#ffc778' if text in ('Đang mở', 'Đã dừng') else '#84b4fa')
+                      '#ff9398' if text in ('Lỗi', 'Thiếu thư mục', 'Gói không hợp lệ', 'Không đọc được') else
+                      '#ffc778' if text in ('Đang mở', 'Đã dừng', 'Chỉ có thông tin', 'Không có tệp phù hợp') else '#84b4fa')
                 painter.setRenderHint(QPainter.Antialiasing)
                 painter.setBrush(QColor(fg))
                 painter.setPen(Qt.NoPen)

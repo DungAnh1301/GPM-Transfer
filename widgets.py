@@ -149,7 +149,7 @@ class Grid(QTableWidget):
         self.hd.setDefaultAlignment(Qt.AlignLeft|Qt.AlignVCenter)
         self.hd.setFixedHeight(35)
         self.hd.setMinimumSectionSize(29)
-        for c,w in enumerate([42,190,125,109,231,146]):
+        for c,w in enumerate([42,190,125,109,231,180]):
             if c in (1,4):
                 self.hd.setSectionResizeMode(c,QHeaderView.Stretch)
             else:

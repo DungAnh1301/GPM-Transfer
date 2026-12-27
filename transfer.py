@@ -55,13 +55,26 @@ def in_use(folder: Path, busy: set[Path]) -> bool:
     return any(x == folder or x.is_relative_to(folder) for x in busy)
 
 
-def source_status(state: Discovery) -> dict[str, tuple[Path | None, str]]:
+NO_FILES = 'Không có tệp phù hợp'
+UNREADABLE = 'Không đọc được'
+
+
+def source_status(state: Discovery, cancelled=lambda: False) -> dict[str, tuple[Path | None, str]]:
     busy = busy_folders()
     result = {}
     for p in state.profiles:
+        archive._check(cancelled)
         path = folder_for(p, state.root)
-        status = ('Thiếu thư mục' if not path else
-                  'Đang mở' if in_use(path, busy) else 'Sẵn sàng')
+        if not path:
+            status = 'Thiếu thư mục'
+        elif in_use(path, busy):
+            status = 'Đang mở'
+        else:
+            try:
+                _, size = archive.scan_source(path, cancelled, portable_entry)
+                status = 'Sẵn sàng' if size else NO_FILES
+            except (OSError, ValueError):
+                status = UNREADABLE
         result[p.id] = path, status
     return result
 
