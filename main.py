@@ -16,6 +16,10 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QFrame, QButt
 import archive_engine as archive
 import transfer
 import updater
+import profile_bundle
+import rar_bundle
+from cloud_sync import CloudController
+from cloud_ui import CloudDialog
 from app_version import VERSION
 from gpm_api import discover
 from theme import icon, STYLE, ACCENT, DropDown
@@ -49,84 +53,106 @@ def read_gpm(worker,port,root):
 
 def load_files(worker, files):
     rows = []
-    for i,f in enumerate(files):
+    for i, path in enumerate(files):
         if worker.stop.is_set():
             break
-        worker.message.emit(f'Đang kiểm tra ZIP {i+1}/{len(files)}  ·  {f.name}')
+        worker.message.emit(f'Đang kiểm tra gói {i+1}/{len(files)}  ·  {path.name}')
         try:
-            info = archive.inspect_zip(f)
-            browser = (info['browser']+' '+info['version'].split('.')[0]).strip()
-            row = Entry(str(f),[info['name'],browser,pretty_bytes(info['bytes']),f.name,'Sẵn sàng'],
-                        (f,info),str(f),True,True,'zip')
+            profiles = profile_bundle.inspect_file(path)
+            for index, info in enumerate(profiles):
+                browser = (info['browser'] + ' ' + info['version'].split('.')[0]).strip()
+                values = [info['name'], browser, pretty_bytes(info['bytes']), path.name, 'Sẵn sàng']
+                rows.append(Entry(f'{path}|{index}', values, (path, profiles, index), str(path), True, True, 'zip'))
         except Exception as exc:
-            row = Entry(str(f),[f.stem,'—','—',f.name,'ZIP không hợp lệ'],(f,None),str(exc),False,False,'zip')
-        rows.append(row)
+            rows.append(Entry(str(path), [path.stem, '—', '—', path.name, 'Gói không hợp lệ'],
+                              (path, None, 0), str(exc), False, False, 'zip'))
     return rows
 
 
-def batch(worker, entries, action, state, output):
-    worker.message.emit('Đang chuẩn bị…')
-    if action=='gpm':
-        restore = transfer.Restore(state)
-    else:
-        if state and state.root and output.resolve().is_relative_to(state.root.resolve()):
-            raise ValueError('Hãy chọn nơi lưu bên ngoài thư mục dữ liệu GPM.')
-        output.mkdir(parents=True,exist_ok=True)
-    total=len(entries)
-    done=failed=0
-    report=[]
-    active=set()
-    last_check=-100.0
-    for i,e in enumerate(entries):
-        if worker.stop.is_set():
-            break
-        name=e.values[0]
-        key=e.key
-        stage={'pack':'Đang nén','unpack':'Đang giải nén','gpm':'Đang khôi phục'}[action]
-        worker.stage.emit(key,stage,'')
-        last=-1.0
-        def tick(n,size):
-            nonlocal last
-            now=time.monotonic()
-            if now-last<0.12 and n!=size:
+def batch(worker, entries, action, state, output, kind='zip'):
+    """Validate each package once, even when the user selects a subset of its profiles."""
+    total = len(entries)
+    done = failed = 0
+    report = []
+    cancelled = worker.stop.is_set
+    last_tick = -1.0
+
+    def progress(label, start, span):
+        def tick(n, size):
+            nonlocal last_tick
+            now = time.monotonic()
+            if now - last_tick < .12 and n != size:
                 return
-            last=now
-            part=min(1.0,n/size) if size else 0
-            suffix=f'  ·  {pretty_bytes(n)} / {pretty_bytes(size)}' if size else ''
-            worker.progress.emit(int(1000*(i+part)/total),f'{stage} {i+1}/{total}  ·  {name}{suffix}')
-        tick(0,0)
+            last_tick = now
+            part = min(1, n / max(size, 1))
+            amount = min(1000, int(1000 * (start + span * part) / total))
+            worker.progress.emit(amount, f'{label}  ·  {amount / 10:.0f}%')
+        return tick
+
+    def mark(items, status, detail=''):
+        for entry in items:
+            worker.stage.emit(entry.key, status, detail)
+
+    if action == 'pack':
+        mark(entries, 'Đang nén')
         try:
-            if action=='pack':
-                if time.monotonic()-last_check>1.5:
-                    active=transfer.busy_folders()
-                    last_check=time.monotonic()
-                location=transfer.archive_profile(e.data,state,output,tick,worker.stop.is_set,active)
-                outcome='Đã nén'
-            elif action=='gpm':
-                path,info=e.data
-                location=restore.restore(path,info,tick,worker.stop.is_set)
-                outcome='Đã tạo mới'
-            else:
-                path,info=e.data
-                if archive.inspect_zip(path)!=info:
-                    raise ValueError('ZIP đã thay đổi. Hãy chọn lại tệp.')
-                location=archive.extract(path,output,tick,worker.stop.is_set)
-                outcome='Đã giải nén'
-            done+=1
-            worker.stage.emit(key,outcome,str(location))
-            report.append(f'{outcome}  ·  {name}\n{location}')
+            location = profile_bundle.pack([e.data for e in entries], state, output, kind,
+                progress(f'Đang nén {total} profile vào một {kind.upper()}', 0, total), cancelled)
         except archive.Cancelled:
-            worker.stage.emit(key,'Đã dừng','')
+            mark(entries, 'Đã dừng')
+            return 0, 0, total, ['Đã dừng. Chưa tạo gói.'], None
+        except Exception as exc:
+            mark(entries, 'Lỗi', str(exc))
+            raise
+        mark(entries, 'Đã nén', str(location))
+        return total, 0, total, [f'Đã nén {total} profile vào một tệp\n{location}'], location
+
+    restore = transfer.Restore(state) if action == 'gpm' else None
+    if not restore and state and state.root and output.resolve().is_relative_to(state.root.resolve()):
+        raise ValueError('Để đưa profile vào GPM, chọn “Tạo profile mới trong GPM”.')
+    groups = {}
+    for entry in entries:
+        groups.setdefault(entry.data[0], []).append(entry)
+    for path, selected in groups.items():
+        if cancelled():
+            break
+        mark(selected, 'Đang kiểm tra')
+        count = len(selected)
+        base = done + failed
+        processed = 0
+        try:
+            with profile_bundle.open_profiles(path, selected[0].data[1], output,
+                    progress(f'Đang kiểm tra {path.name}', base, count * .35), cancelled) as profiles:
+                for n, entry in enumerate(selected):
+                    archive._check(cancelled)
+                    source, info = profiles[entry.data[2]]
+                    label = 'Đang khôi phục' if restore else 'Đang giải nén'
+                    mark([entry], label)
+                    tick = progress(f'{label} {base+n+1}/{total}  ·  {info["name"]}',
+                                    base + count * .35 + n * .65, .65)
+                    if restore:
+                        location = restore.restore(source, info, tick, cancelled)
+                        status = 'Đã tạo mới'
+                    else:
+                        location = archive.extract(source, output, tick, cancelled,
+                                                   include=transfer.portable_entry, save_info=True)
+                        status = 'Đã giải nén'
+                    mark([entry], status, str(location))
+                    report.append(f'{status}  ·  {info["name"]}\n{location}')
+                    processed += 1
+                    done += 1
+        except archive.Cancelled:
+            mark(selected[processed:], 'Đã dừng')
             break
         except Exception as exc:
-            failed+=1
-            error=str(exc) or type(exc).__name__
-            worker.stage.emit(key,'Lỗi',error)
-            report.append(f'Lỗi  ·  {name}\n{error}')
-            if action=='gpm' and isinstance(exc,RuntimeError):
-                # Avoid creating more unpopulated profiles after an incompatible API response.
-                break
-    return done,failed,total,report
+            detail = str(exc) or type(exc).__name__
+            remaining = selected[processed:]
+            mark(remaining, 'Lỗi', detail)
+            failed += len(remaining)
+            report.append(f'{path.name}  ·  Đã xử lý {processed}/{count} profile\n{detail}')
+            if restore:
+                break  # An uncertain API result must not be retried automatically.
+    return done, failed, total, report, None
 
 
 class MainWindow(QMainWindow):
@@ -143,8 +169,10 @@ class MainWindow(QMainWindow):
         self.state = None
         self.worker = None
         self.report = []
-        self.last_folder=None
+        self.last_package = None
+        self.mode_chosen = False
         self.prefs = prefs if prefs is not None else QSettings('GPM Transfer','Desktop')
+        self.cloud = CloudController(self, self.prefs, start=start)
         self.port = self.prefs.value('port','',str) or ''
         self.root = self.prefs.value('root','',str) or ''
         self.initializing=True
@@ -172,13 +200,27 @@ class MainWindow(QMainWindow):
         self.tabpack.setChecked(True)
         self.storage=label('','dim')
         self.storage.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.storage.setMaximumWidth(445)
+        self.storage.setMaximumWidth(285)
+        self.storage.setMinimumWidth(0)
+        self.format_box = DropDown()
+        self.format_box.addItem('Gộp 1 tệp RAR', 'rar')
+        self.format_box.addItem('Gộp 1 tệp ZIP', 'zip')
+        self.format_box.setAccessibleName('Định dạng nén')
+        self.format_box.setFixedWidth(150)
+        if not rar_bundle.can_create():
+            self.format_box.model().item(0).setEnabled(False)
+            self.format_box.setCurrentIndex(1)
+            self.format_box.setToolTip('Cài WinRAR trên máy gửi nếu muốn tạo RAR.')
+        self.format_box.currentIndexChanged.connect(self.update_ui)
+        self.cloud_btn = btn('Gửi / nhận', self.open_cloud, 'cloud')
+        self.cloud_btn.setToolTip('Chuyển gói qua thư mục chung đã đồng bộ trên hai máy')
+        self.cloud.changed.connect(self.cloud_status)
         tabs_frame=QFrame()
         tabs_frame.setObjectName('tabs')
         tabs_row=hbox(self.tabpack,self.tabunpack,gap=2)
         tabs_row.setContentsMargins(3,3,3,3)
         tabs_frame.setLayout(tabs_row)
-        col.addLayout(hbox(tabs_frame,1,self.storage))
+        col.addLayout(hbox(tabs_frame, self.cloud_btn, 1, self.storage, self.format_box, gap=8))
         self.pages=QStackedWidget()
         col.addWidget(self.pages,1)
         self.pack=Grid()
@@ -199,19 +241,20 @@ class MainWindow(QMainWindow):
         self.search.textChanged.connect(lambda:self.querytimer.start())
         self.group.currentIndexChanged.connect(self.filter)
         self.show_count=label('','dim')
-        self.add_btn=btn('Thêm ZIP',self.add_dialog,'add')
-        self.remove_btn=btn('Gỡ tệp đã chọn',self.remove)
-        self.remove_btn.setToolTip('Chỉ gỡ các tệp đã tích khỏi danh sách, giữ nguyên tệp trên đĩa')
+        self.add_btn=btn('Thêm tệp',self.add_dialog,'add')
+        self.remove_btn=btn('Gỡ mục đã chọn',self.remove)
+        self.remove_btn.setToolTip('Chỉ gỡ các profile đã tích khỏi danh sách, giữ nguyên gói nén trên đĩa')
         self.clear_files=btn('Gỡ tất cả',self.clear_queue,'','light')
-        self.clear_files.setToolTip('Giữ nguyên các tệp ZIP trên đĩa')
+        self.clear_files.setToolTip('Giữ nguyên các tệp RAR và ZIP trên đĩa')
         self.mode=DropDown()
         self.mode.addItem('Giải nén ra thư mục','unpack')
         self.mode.addItem('Tạo profile mới trong GPM','gpm')
         self.mode.setMinimumWidth(224)
         self.mode.setAccessibleName('Cách giải nén')
+        self.mode.activated.connect(self.choose_mode)
         self.mode.currentIndexChanged.connect(self.update_ui)
         self.controls=[self.tabpack,self.tabunpack,self.search,self.group,self.reload,self.settings,
-                       self.add_btn,self.remove_btn,self.clear_files,self.mode]
+                       self.add_btn,self.remove_btn,self.clear_files,self.mode,self.cloud_btn,self.format_box]
         self.empty_titles=[]
         self.empty_texts=[]
         self.stacks=[]
@@ -245,13 +288,13 @@ class MainWindow(QMainWindow):
                 mark.setFixedSize(46,46)
                 mark.setAlignment(Qt.AlignCenter)
                 filler.addWidget(mark,0,Qt.AlignCenter)
-            title=label('Thêm tệp ZIP để giải nén' if n else 'Đang tìm GPM-Login…','droptitle')
-            desc=label('Kéo thả tệp ZIP do GPM Transfer tạo vào đây hoặc chọn tệp trên máy.' if n else 'Ứng dụng đang tìm cổng API và thư mục lưu profile.','dim',True)
+            title=label('Thêm gói RAR hoặc ZIP' if n else 'Đang tìm GPM-Login…','droptitle')
+            desc=label('Kéo thả gói do GPM Transfer tạo vào đây hoặc mở Gửi / nhận.' if n else 'Ứng dụng đang tìm cổng API và thư mục lưu profile.','dim',True)
             for w in (title,desc):
                 w.setAlignment(Qt.AlignCenter)
                 filler.addWidget(w)
             if n:
-                plus=btn('Chọn tệp ZIP',self.add_dialog,'add','primary')
+                plus=btn('Chọn tệp nén',self.add_dialog,'add','primary')
                 self.controls.append(plus)
                 filler.addSpacing(3)
                 filler.addLayout(hbox(1,plus,1))
@@ -262,7 +305,7 @@ class MainWindow(QMainWindow):
             stack.setCurrentIndex(1)
             self.stacks.append(stack)
             table.changed.connect(self.update_ui)
-        self.place=label('Nơi lưu ZIP','strong')
+        self.place=label('Nơi lưu','strong')
         self.path=QLineEdit()
         self.place.setBuddy(self.path)
         self.path.setAccessibleName('Thư mục đích')
@@ -303,7 +346,7 @@ class MainWindow(QMainWindow):
         self.update_idle()
         col.addLayout(hbox((self.message,1),self.details,self.update_btn,gap=5))
         docs=Path(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation) or Path.home())
-        self.paths=[self.prefs.value('out'+str(n),str(docs/'GPM Transfer'/sub),str) for n,sub in enumerate(('ZIP','Profiles'))]
+        self.paths=[self.prefs.value('out'+str(n),str(docs/'GPM Transfer'/sub),str) for n,sub in enumerate(('Packages','Profiles'))]
         self.path.setText(self.paths[0])
         self.path.textEdited.connect(self.update_ui)
         self.path.textChanged.connect(self.path_changed)
@@ -315,10 +358,47 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence('Ctrl+F'),self,activated=self.focus_search)
         if start:
             QTimer.singleShot(0,self.connect_gpm)
-            self.check_timer = QTimer(self, interval=6 * 60 * 60 * 1000)
-            self.check_timer.timeout.connect(self.check_updates)
-            self.check_timer.start()
-            QTimer.singleShot(1500, self.check_updates)
+            self.check_updates()
+
+    def cloud_status(self):
+        count = len(self.cloud.inbox)
+        self.cloud_btn.setText(' Gửi / nhận' + (f' ({count})' if count else ''))
+        self.cloud_btn.setToolTip(self.cloud.error or (
+            f'{len(self.cloud.peers)} máy khác đang mở tool  ·  {count} gói đến'
+            if self.cloud.enabled else 'Chọn thư mục chung đã đồng bộ trên hai máy'))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, 'pages'):
+            self.update_storage()
+
+    def update_storage(self):
+        show = self.width() >= 900 or self.pages.currentIndex() == 1
+        self.storage.setVisible(show)
+        root = self.state.root if self.state else None
+        self.storage.setToolTip(str(root) if root else '')
+        if not root:
+            self.storage.setText('Chưa xác định được thư mục GPM' if self.state else '')
+            return
+        prefix = 'Thư mục GPM    '
+        metrics = self.storage.fontMetrics()
+        width = self.storage.maximumWidth() - metrics.horizontalAdvance(prefix) - 6
+        self.storage.setText(prefix + metrics.elidedText(str(root), Qt.ElideMiddle, max(1, width)))
+
+    def open_cloud(self):
+        if self.worker:
+            return
+        suggested = self.last_package if self.last_package and self.last_package.is_file() else None
+        dialog = CloudDialog(self, self.cloud, suggested)
+        paths = []
+        dialog.received.connect(lambda path: paths.append(Path(path)))
+        dialog.exec()
+        dialog.deleteLater()
+        if paths:
+            self.add_files(paths)
+
+    def choose_mode(self, *_):
+        self.mode_chosen = True
 
     def update_idle(self):
         self.update_btn.setText(f'v{VERSION}  ·  Cập nhật')
@@ -447,9 +527,11 @@ class MainWindow(QMainWindow):
             if grid.entries and not shown:
                 self.empty_titles[0].setText('Không có kết quả')
                 self.empty_texts[0].setText('Thử tên khác hoặc chọn Tất cả nhóm.')
+        self.format_box.setVisible(n == 0)
+        self.update_storage()
         self.go.setText({'pack':'  Nén đã chọn','unpack':'  Giải nén','gpm':'  Tạo trong GPM'}[a])
         self.go.setIcon(icon('pack' if not n else 'unpack','#0d2d27'))
-        self.place.setText({'pack':'Nơi lưu ZIP','unpack':'Giải nén vào','gpm':'Dữ liệu GPM'}[a])
+        self.place.setText({'pack':'Nơi lưu','unpack':'Giải nén vào','gpm':'Dữ liệu GPM'}[a])
         self.path.blockSignals(True)
         self.path.setReadOnly(to_gpm)
         self.path.setClearButtonEnabled(not to_gpm)
@@ -467,9 +549,9 @@ class MainWindow(QMainWindow):
         self.remove_btn.setEnabled(not busy and bool(self.unpack.selected()))
         self.clear_files.setEnabled(not busy and bool(self.unpack.entries))
         self.hint.setText({
-            'pack':'Đóng trình duyệt của các profile đã chọn trước khi nén. Mỗi profile tạo một ZIP riêng, không mã hóa.',
-            'unpack':'Chỉ giải nén ZIP do GPM Transfer tạo. Muốn thêm vào danh sách GPM, chọn “Tạo profile mới trong GPM”.',
-            'gpm':('Chỉ dùng ZIP đáng tin cậy. Profile trùng tên sẽ được thêm số. Có thể cần đặt lại proxy và đăng nhập lại.'
+            'pack':f'Một {self.format_box.currentData().upper()} gồm thông tin profile, dấu trang và từ điển. Bạn cần đăng nhập lại trên máy nhận.',
+            'unpack':'Chế độ này chỉ lưu ra thư mục riêng. Để hiện trong GPM, chọn “Tạo profile mới trong GPM”.',
+            'gpm':('GPM sẽ cấp thư mục cho từng profile mới. Tên trùng được thêm số. Hãy đặt lại proxy và đăng nhập.'
                    if linked else 'Hãy mở GPM-Login rồi bấm Tải lại. Nếu cần, chọn thư mục lưu profile trong Thiết lập.')
         }[a])
 
@@ -483,10 +565,11 @@ class MainWindow(QMainWindow):
             if enabled != self.auto_updates:
                 self.auto_updates = enabled
                 self.prefs.setValue('autoUpdates', enabled)
-                if enabled:
-                    self.check_updates()
-                else:
+                if not enabled:
                     self.update_cancel.set()
+                    self.update_timer.stop()
+                    # A cancelled download may still post events to its old queue.
+                    self.update_events = SimpleQueue()
                     self.pending_update = None
                     self.update_idle()
             if (self.port, self.root) == (dialog.port.text().strip(), dialog.root.text().strip()) and (self.root or self.port):
@@ -590,6 +673,8 @@ class MainWindow(QMainWindow):
 
     def disconnected(self, error):
         self.state=None
+        if not self.mode_chosen:
+            self.mode.setCurrentIndex(0)
         self.set_badge(False,'Chưa kết nối GPM')
         self.storage.setText('')
         self.empty_titles[0].setText('Chưa kết nối được GPM-Login')
@@ -602,6 +687,9 @@ class MainWindow(QMainWindow):
     def loaded(self,result):
         self.state,statuses=result
         s=self.state
+        self.cloud.set_gpm_root(s.root)
+        if not self.mode_chosen:
+            self.mode.setCurrentIndex(1 if s.root else 0)
         self.set_badge(True,f'●  GPM kết nối   ·   {s.port}')
         previous={e.key for e in self.pack.selected()}
         current=self.group.currentData()
@@ -630,23 +718,20 @@ class MainWindow(QMainWindow):
             self.empty_texts[0].setText('Bạn có thể dùng tab Giải nén để đưa profile từ máy khác vào GPM.')
         found=sum(bool(v[0]) for v in statuses.values())
         if s.root:
-            full=str(s.root)
-            self.storage.setText('Thư mục GPM    '+self.storage.fontMetrics().elidedText(full,Qt.ElideMiddle,320))
-            self.storage.setToolTip(full)
             self.say(f'Đã tìm thấy {found:,}/{len(entries):,} thư mục profile trên máy này.'.replace(',','.'))
         else:
-            self.storage.setText('Chưa xác định được thư mục GPM')
             self.say('Chưa dò được thư mục. Bấm Thiết lập và chọn thư mục chứa profile_data.db.')
 
     def add_dialog(self):
-        paths,_=QFileDialog.getOpenFileNames(self,'Thêm tệp ZIP',self.paths[0],'Tệp GPM Transfer (*.zip)')
+        paths,_=QFileDialog.getOpenFileNames(self,'Thêm gói profile',self.paths[0],'Gói GPM Transfer (*.rar *.zip)')
         self.add_files([Path(p) for p in paths])
 
     def add_files(self,paths):
         if not paths or self.worker:
             return
         self.switch(1)
-        existing={e.data[0] for e in self.unpack.entries}
+        existing={e.data[0] for e in self.unpack.entries if e.enabled}
+        self.unpack.populate([e for e in self.unpack.entries if e.enabled or e.data[0] not in paths])
         files=list(dict.fromkeys(p for p in paths if p not in existing))
         if not files:
             self.say('Các tệp này đã có trong danh sách.')
@@ -656,26 +741,26 @@ class MainWindow(QMainWindow):
     def files_ready(self,entries):
         self.unpack.populate(self.unpack.entries+entries)
         errors=[f'{e.key}\n{e.detail}' for e in entries if not e.enabled]
-        self.say(f'Đã thêm {len(entries)-len(errors)} tệp ZIP hợp lệ.'+ (f'  ·  {len(errors)} tệp lỗi. Xem kết quả để biết chi tiết.' if errors else ''))
+        self.say(f'Đã thêm {len(entries)-len(errors)} profile.'+ (f'  ·  {len(errors)} tệp lỗi. Xem kết quả để biết chi tiết.' if errors else ''))
         if errors:
             self.report=errors
             self.details.setEnabled(True)
 
     def remove(self):
         self.unpack.populate([e for e in self.unpack.entries if not e.selected])
-        self.say('Đã bỏ các mục đã chọn khỏi danh sách. Tệp ZIP trên đĩa vẫn còn.')
+        self.say('Đã bỏ các mục đã chọn khỏi danh sách. Tệp nén trên đĩa vẫn còn.')
 
     def clear_queue(self):
         self.unpack.populate([])
-        self.say('Đã xóa danh sách. Tệp ZIP trên đĩa vẫn còn.')
+        self.say('Đã xóa danh sách. Tệp nén trên đĩa vẫn còn.')
 
     def dragEnterEvent(self, event):
-        if not self.worker and any(u.isLocalFile() and u.toLocalFile().lower().endswith('.zip') for u in event.mimeData().urls()):
+        if not self.worker and any(u.isLocalFile() and u.toLocalFile().lower().endswith(('.zip','.rar')) for u in event.mimeData().urls()):
             event.acceptProposedAction()
 
     def dropEvent(self,event):
         if not self.worker:
-            paths=[Path(u.toLocalFile()) for u in event.mimeData().urls() if u.isLocalFile() and u.toLocalFile().lower().endswith('.zip')]
+            paths=[Path(u.toLocalFile()) for u in event.mimeData().urls() if u.isLocalFile() and u.toLocalFile().lower().endswith(('.zip','.rar'))]
             self.add_files(paths)
             event.acceptProposedAction()
 
@@ -715,13 +800,16 @@ class MainWindow(QMainWindow):
         if not output.is_absolute():
             self.warn('Hãy chọn đường dẫn đầy đủ đến thư mục đích.')
             return
+        if self.cloud.folder and output.resolve().is_relative_to(self.cloud.folder.resolve()):
+            self.warn('Hãy lưu bản gốc ngoài thư mục chung rồi dùng Gửi / nhận để chuyển có mã hóa.')
+            return
         if a=='gpm':
             if not self.state or not self.state.root:
                 self.warn('Chưa xác định được thư mục lưu profile của GPM.')
                 return
             target=f'{self.state.root}'
             if not self.confirm(f'Tạo {len(entries)} profile mới trong GPM?',
-                f'Thư mục đích  •  {target}\n\nChỉ tiếp tục nếu bạn tin cậy các tệp ZIP. Tên trùng sẽ được thêm số. Hãy giữ ZIP và kiểm tra lại cấu hình, proxy và đăng nhập sau khi chuyển.', 'Tạo profile'):
+                f'Thư mục đích  •  {target}\n\nChỉ nhập gói đáng tin cậy. Mỗi profile sẽ được đăng ký và lưu vào thư mục GPM cấp. Tên trùng sẽ được thêm số. Hãy giữ gói gốc.', 'Tạo profile'):
                 return
         else:
             self.prefs.setValue('out'+str(self.pages.currentIndex()),str(output))
@@ -731,16 +819,23 @@ class MainWindow(QMainWindow):
                 return
         self.report=[]
         self.details.setEnabled(False)
-        self.job(lambda w:batch(w,entries,a,self.state,output),self.finished_transfer)
+        if a == 'pack':
+            self.last_package = None
+        kind = self.format_box.currentData()
+        self.job(lambda w:batch(w,entries,a,self.state,output,kind),self.finished_transfer)
 
     def finished_transfer(self,result):
-        done,failed,total,self.report=result
+        done,failed,total,self.report,package=result
+        if package:
+            self.last_package = package
         self.progress.setValue(int(1000*(done+failed)/total))
         self.details.setEnabled(bool(self.report))
         remaining=total-done-failed
         note=f'Hoàn tất {done}/{total}' if not remaining else f'Đã dừng  ·  Hoàn tất {done}/{total}'
         if failed:
             note+=f'  ·  {failed} lỗi. Xem kết quả để biết chi tiết.'
+        if package:
+            note+=f'  ·  {package.name}  ·  Bấm Gửi / nhận để chuyển.'
         if self.action()=='gpm' and done:
             note+='  ·  Bấm Tải lại để xem profile mới.'
         self.say(note)
@@ -755,6 +850,7 @@ class MainWindow(QMainWindow):
             self.stop()
             self.say('Đang kết thúc thao tác. Bạn có thể đóng cửa sổ khi hoàn tất.')
             return
+        self.cloud.shutdown()
         self.update_cancel.set()
         self.update_timer.stop()
         self.prefs.sync()
@@ -776,6 +872,7 @@ def create_app():
 def self_test():
     """Check the packaged GUI and bundled files without touching real profiles."""
     import tempfile
+    from cloud_sync import Mailbox, X25519PrivateKey
     os.environ['QT_QPA_PLATFORM'] = 'offscreen'
     app = create_app()
     with tempfile.TemporaryDirectory() as sandbox:
@@ -786,12 +883,28 @@ def self_test():
         window.switch(1)
         app.processEvents()
         valid = not window.grab().isNull() and window.pages.currentIndex() == 1
+        dialog = CloudDialog(window, window.cloud)
+        dialog.switch(1)
+        valid = valid and not dialog.grab().isNull() and not dialog.receive.isEnabled()
+        dialog.close()
         window.close()
         for filename in ('HUONG_DAN.txt', 'THIRD_PARTY_NOTICES.txt', 'UpdateHelper.exe'):
             if getattr(sys, 'frozen', False) and not Path(__file__).with_name(filename).is_file():
                 return 2
         if not Path(updater.certifi.where()).is_file():
             return 3
+        # Exercise the bundled encryption backend using disposable keys and a local folder.
+        root = Path(sandbox)
+        shared = root / 'shared'
+        shared.mkdir()
+        sender, receiver = [Mailbox(shared, name, X25519PrivateKey.generate()) for name in ('A', 'B')]
+        source = root / 'sample.zip'
+        source.write_bytes(b'GPM Transfer self-test')
+        receiver.announce()
+        sender.send(source, sender.scan()[0][0], lambda *_: None, lambda: False)
+        saved = receiver.receive(receiver.scan()[1][0], root / 'received', lambda *_: None, lambda: False)
+        if saved.read_bytes() != source.read_bytes():
+            return 4
         return 0 if valid else 1
 
 

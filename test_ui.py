@@ -9,6 +9,8 @@ from unittest.mock import patch
 os.environ['QT_QPA_PLATFORM']='offscreen'
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtTest import QTest
+import rar_bundle
+import transfer
 from gpm_api import Discovery, Profile
 from main import MainWindow, create_app
 
@@ -20,7 +22,7 @@ def example(root,n=30):
         row=Profile(str(i+1),name,f'Folder{i:03}-01012026','Chrome','142.0.7444.163','Nhóm A' if i%2==0 else 'Nhóm B')
         folder=root/row.folder
         (folder/'Default').mkdir(parents=True)
-        (folder/'Default'/'example.txt').write_text(name+'  Thử nghiệm',encoding='utf-8')
+        (folder/'Default'/'Bookmarks').write_text(name+'  Thử nghiệm',encoding='utf-8')
         rows.append(row)
     return Discovery(13600,root,rows)
 
@@ -43,7 +45,10 @@ class UITest(unittest.TestCase):
         self.settings.setValue('out1',str(self.base/'Outputs'))
         self.enterContext(patch('main.discover',return_value=self.state))
         self.enterContext(patch('transfer.busy_folders',return_value=set()))
+        self.restore = self.enterContext(patch('transfer.Restore'))
         self.win=MainWindow(False,self.settings)
+        self.confirm = self.enterContext(patch.object(self.win, 'confirm', return_value=False))
+        self.warn = self.enterContext(patch.object(self.win, 'warn'))
         self.addCleanup(self.win.close)
         self.win.show()
         self.win.connect_gpm()
@@ -51,67 +56,148 @@ class UITest(unittest.TestCase):
 
     def wait_idle(self):
         until=time.monotonic()+20
-        QTest.qWait(20)
         while self.win.worker and time.monotonic()<until:
-            QTest.qWait(25)
+            self.app.processEvents()
+            time.sleep(0.005)  # Let the Python worker run between Qt event batches.
         self.assertIsNone(self.win.worker,'timeout')
-        QTest.qWait(40)
+        self.app.processEvents()
+        self.warn.assert_not_called()
 
     def screenshot(self, name):
         if os.environ.get('GPM_TEST_IMAGES'):
             path=Path(os.environ['GPM_TEST_IMAGES'])
-            path.mkdir(exist_ok=True)
-            self.win.grab().save(str(path/(name+'.png')))
+            path.mkdir(parents=True,exist_ok=True)
+            initial = self.win.size()
+            for suffix, size in (('', initial.toTuple()), ('-740x430', (740, 430)), ('-970x650', (970, 650))):
+                self.win.resize(*size)
+                self.win.update_ui()
+                self.app.processEvents()
+                self.assertTrue(self.win.grab().save(str(path / (name + suffix + '.png'))))
+            self.win.resize(initial)
+            self.win.update_ui()
+            self.app.processEvents()
 
-    def test_ui(self):
+    def check_bundle(self, kind):
         w=self.win
+        w.format_box.setCurrentIndex(w.format_box.findData(kind))
+        self.assertEqual(w.format_box.currentData(), kind)
         self.assertEqual(len(w.pack.entries),30)
         table=w.pack
         rect=table.visualItemRect(table.item(0,1))
         QTest.mouseClick(table.viewport(),Qt.LeftButton,pos=rect.center())
         self.assertEqual(len(table.selected()),1)
         QTest.qWait(80)
-        self.screenshot('source')
+        self.screenshot(kind+'-source')
         w.search.setText('US-173-')
         QTest.qWait(210)
         table.head_click(0)
         self.assertEqual(len(table.selected()),4)
+        names = [entry.values[0] for entry in table.selected()]
         w.search.clear()
         QTest.qWait(210)
         self.assertTrue(w.go.isEnabled())
         w.go.click()
         self.wait_idle()
-        zips=sorted((self.base/'ZIP').glob('*.zip'))
-        self.assertEqual(len(zips),4,w.report)
+        packages = list((self.base/'ZIP').iterdir())
+        self.assertEqual(len(packages), 1, w.report)
+        package = packages[0]
+        self.assertEqual(package.suffix, '.'+kind)
+        self.assertEqual(w.last_package, package)
+        self.assertEqual(w.progress.value(), 1000)
         self.assertEqual(len(w.pack.selected()),0)
         w.tabunpack.click()
-        QTest.qWait(80)
-        self.screenshot('empty')
-        w.add_files(zips)
+        self.assertEqual(w.action(), 'gpm')
+        self.screenshot(kind+'-empty')
+        w.add_files([package, package])
         self.wait_idle()
-        self.assertEqual(len(w.unpack.selected()),4)
-        w.mode.setCurrentIndex(1)
+        self.assertEqual([entry.values[0] for entry in w.unpack.selected()], names)
+        self.assertEqual(len({entry.key for entry in w.unpack.entries}), 4)
+        self.assertEqual({entry.data[0] for entry in w.unpack.entries}, {package})
         self.assertTrue(w.path.isReadOnly())
         self.assertEqual(Path(w.path.text()),self.state.root)
-        w.mode.setCurrentIndex(0)
+        self.screenshot(kind+'-gpm')
+        w.go.click()
+        self.confirm.assert_called_once()
+        self.restore.assert_not_called()
+        for index in (0, 2):
+            w.unpack.toggle(index)
+        w.mode.setCurrentIndex(w.mode.findData('unpack'))
+        w.mode.activated.emit(w.mode.currentIndex())
         self.assertEqual(Path(w.path.text()),self.base/'Outputs')
-        self.screenshot('destination')
+        self.screenshot(kind+'-destination')
+        w.add_files([package])
+        self.assertEqual(w.unpack.rowCount(), 4)
         w.go.click()
         self.wait_idle()
-        for p in zips:
-            file=self.base/'Outputs'/p.stem/'Default'/'example.txt'
-            self.assertEqual(file.read_text(encoding='utf-8'),p.stem+'  Thử nghiệm')
+        self.assertEqual({p.name for p in (self.base/'Outputs').iterdir()}, set(names[1::2]), w.report)
+        for name in names[1::2]:
+            file=self.base/'Outputs'/name/'Default'/'Bookmarks'
+            self.assertEqual(file.read_text(encoding='utf-8'),name+'  Thử nghiệm')
+        self.assertEqual([row.values[-1] for row in w.unpack.entries], ['Sẵn sàng', 'Đã giải nén'] * 2)
         self.assertTrue(w.details.isEnabled())
         self.assertEqual(len(w.unpack.selected()),0)
+        w.connect_gpm()
+        self.wait_idle()
+        self.assertEqual(w.action(), 'unpack')  # A manual choice survives a refresh.
         w.clear_queue()
-        self.assertTrue(all(p.is_file() for p in zips))
+        self.assertTrue(package.is_file())
         self.assertEqual(w.unpack.rowCount(),0)
+        self.restore.assert_not_called()
+
+    def test_zip_bundle(self):
+        self.check_bundle('zip')
+
+    @unittest.skipUnless(rar_bundle.can_create(), 'Creating RAR requires WinRAR')
+    def test_rar_bundle(self):
+        self.assertEqual(self.win.format_box.currentData(), 'rar')
+        self.check_bundle('rar')
+
+    def test_confirmed_gpm_import_only_passes_selected_profile_to_restore(self):
+        w = self.win
+        w.format_box.setCurrentIndex(w.format_box.findData('zip'))
+        w.pack.toggle(0)
+        w.pack.toggle(1)
+        w.go.click()
+        self.wait_idle()
+        w.add_files([w.last_package])
+        self.wait_idle()
+        w.unpack.toggle(0)
+        self.assertEqual(w.action(), 'gpm')
+        self.confirm.return_value = True
+        restore = self.restore.return_value.restore
+        restore.return_value = self.state.root / 'new-folder'
+        w.go.click()
+        self.wait_idle()
+        self.confirm.assert_called_once()
+        self.restore.assert_called_once_with(self.state)
+        restore.assert_called_once()
+        self.assertEqual(restore.call_args.args[1]['name'], self.state.profiles[1].name)
+        self.assertEqual([e.values[-1] for e in w.unpack.entries], ['Sẵn sàng', 'Đã tạo mới'])
+        self.assertEqual({p.name for p in self.state.root.iterdir()}, {p.folder for p in self.state.profiles})
+
+    def test_legacy_zip_offline(self):
+        w = self.win
+        profile = self.state.profiles[0]
+        old = transfer.archive_profile(profile, self.state, self.base/'Legacy', lambda *_: None, lambda: False)
+        w.disconnected('GPM không phản hồi.')
+        w.add_files([old])
+        self.wait_idle()
+        self.assertEqual(w.action(), 'unpack')
+        self.assertFalse(w.path.isReadOnly())
+        self.assertEqual([e.values[0] for e in w.unpack.selected()], [profile.name])
+        w.go.click()
+        self.wait_idle()
+        output = self.base/'Outputs'/profile.name/'Default'/'Bookmarks'
+        self.assertEqual(output.read_text(encoding='utf-8'), profile.name+'  Thử nghiệm')
+        self.assertTrue(old.is_file())
+        self.restore.assert_not_called()
 
     def test_offline(self):
         w=self.win
         w.disconnected('GPM không phản hồi.')
         self.assertEqual(len(w.pack.entries),0)
         w.tabunpack.click()
+        self.assertEqual(w.action(), 'unpack')
         bad=self.base/'bad.zip'
         bad.write_bytes(b'not a zip')
         w.add_files([bad])

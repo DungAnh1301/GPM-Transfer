@@ -100,7 +100,7 @@ def _unchanged(path, st, fd=None):
         raise ValueError(f'Dữ liệu đã thay đổi trong lúc nén: {path.name}. Hãy đóng profile và thử lại.')
 
 
-def _scan(root, cancelled):
+def _scan(root, cancelled, include=None):
     stack, result = [root], []
     while stack:
         _check(cancelled)
@@ -112,6 +112,9 @@ def _scan(root, cancelled):
             with os.scandir(path) as entries:
                 for entry in entries:
                     _check(cancelled)
+                    if include and not include(path.relative_to(root).parts + (entry.name,),
+                                               entry.is_dir(follow_symlinks=False)):
+                        continue
                     _validate_parts((entry.name,))
                     key = entry.name.casefold()
                     if key in names:
@@ -154,7 +157,7 @@ def _publish(temp, parent, base, ext):
             continue
 
 
-def pack(source: Path, out_dir: Path, metadata: dict, progress, cancelled) -> Path:
+def pack(source: Path, out_dir: Path, metadata: dict, progress, cancelled, *, include=None) -> Path:
     _check(cancelled)
     src = _path(source)
     if not src.is_dir() or Path(out_dir).resolve().is_relative_to(src.resolve()):
@@ -164,7 +167,7 @@ def pack(source: Path, out_dir: Path, metadata: dict, progress, cancelled) -> Pa
     if len(content) > _MAX_META:
         raise ValueError('Thông tin ZIP quá dài.')
     out = _path(out_dir, create=True)
-    entries = _scan(src, cancelled)
+    entries = _scan(src, cancelled, include)
     total = sum(s.st_size for _, s in entries if stat.S_ISREG(s.st_mode))
     done = 0
     progress(done, total)
@@ -247,18 +250,23 @@ def inspect_zip(path: Path) -> dict:
         return _inspect(zf, lambda: False)[0]
 
 
-def extract(path: Path, out_dir: Path, progress, cancelled) -> Path:
+def extract(path: Path, out_dir: Path, progress, cancelled, *, include=None, save_info=False) -> Path:
     _check(cancelled)
     with _open_read(_path(path)) as f, zipfile.ZipFile(f) as zf:
         meta, entries = _inspect(zf, cancelled)
         out = _path(out_dir, create=True)
-        total, done = meta['bytes'], 0
+        if include:
+            entries = [(info, parts) for info, parts in entries if include(parts, info.is_dir())]
+        total, done = sum(info.file_size for info, _ in entries), 0
         if total > shutil.disk_usage(out).free:
             raise OSError('Không đủ dung lượng trống để giải nén.')
         progress(done, total)
         with tempfile.TemporaryDirectory(dir=out, prefix='.gpm-unpack-') as stage:
             temp = Path(stage) / 'data'
             temp.mkdir()
+            if save_info:
+                with (temp / _MANIFEST).open('x', encoding='utf-8') as report:
+                    json.dump(_meta(meta), report, ensure_ascii=False, indent=2)
             for info, parts in entries:
                 _check(cancelled)
                 dest = temp.joinpath(*parts)

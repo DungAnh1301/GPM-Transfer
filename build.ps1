@@ -43,6 +43,10 @@ try {
     $out = (New-Item -ItemType Directory -Force -Path $OutputDir).FullName
     python -X utf8 -m PyInstaller --noconfirm --log-level WARN --distpath $out GPM-Transfer.spec
     if ($LASTEXITCODE -ne 0) { throw 'Could not package GPM Transfer.' }
+    $portable = Join-Path $out 'GPM-Transfer.exe'
+    if ((Get-Item -LiteralPath $portable).VersionInfo.ProductVersion -ne $version) { throw 'EXE version mismatch.' }
+    $probe = Start-Process -FilePath $portable -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
+    if ($probe.ExitCode -ne 0) { throw "Packaged self-test failed with exit code $($probe.ExitCode)." }
     Copy-Item -LiteralPath 'HUONG_DAN.txt','THIRD_PARTY_NOTICES.txt' -Destination $out -Force
 
     if (!$PortableOnly) {

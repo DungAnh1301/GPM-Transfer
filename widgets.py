@@ -86,7 +86,7 @@ class Settings(QDialog):
         self.root.setPlaceholderText(f'Tự tìm  •  {state.root}' if state and state.root else 'Chọn thư mục chứa profile_data.db')
         col.addLayout(hbox((self.root,1),btn('Chọn…', lambda:pick_dir(self,self.root),'folder')))
         col.addWidget(label('Trong GPM-Login, xem cổng ở “Tài liệu API” và thư mục ở “Cài đặt”.', 'dim', True))
-        self.auto_update = QCheckBox('Tự tải bản mới từ GitHub và cài khi đóng ứng dụng')
+        self.auto_update = QCheckBox('Kiểm tra GitHub khi mở, tự tải và cài bản mới khi đóng')
         self.auto_update.setChecked(parent.auto_updates)
         col.addWidget(self.auto_update)
         col.addLayout(hbox(btn('Giấy phép thư viện', self.licenses, '', 'light'), 1))
@@ -142,7 +142,7 @@ class Grid(QTableWidget):
         self.hd = Header(Qt.Horizontal, self)
         self.setHorizontalHeader(self.hd)
         self.setHorizontalHeaderLabels(['','Tên profile','Trình duyệt','Dung lượng' if unpack else 'Nhóm',
-                                         'Tệp ZIP' if unpack else 'Thư mục profile','Trạng thái'])
+                                         'Tệp nén' if unpack else 'Thư mục profile','Trạng thái'])
         self.horizontalHeaderItem(0).setToolTip('Chọn hoặc bỏ chọn tất cả kết quả đang hiển thị')
         self.hd.setSectionsClickable(True)
         self.hd.setHighlightSections(False)

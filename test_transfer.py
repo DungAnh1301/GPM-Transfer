@@ -3,6 +3,7 @@
 import json
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -35,7 +36,7 @@ class TransferTests(unittest.TestCase):
         self.marker = self.root / 'profile_data.db'
         self.marker.write_bytes(b'fake db')
         (self.old / 'existing.txt').write_bytes(b'keep')
-        self.example = Path('Default') / 'example.txt'
+        self.example = Path('Default') / 'Bookmarks'
         (self.folder / self.example).write_bytes(b'synthetic profile content')
         self.source_state = Discovery(12345, self.source, [self.profile])
         self.state = Discovery(23456, self.root,
@@ -88,6 +89,26 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(options['browser_version'], self.profile.version)
         self.assertEqual(options['group_name'], self.profile.group)
         self.conn.close.assert_called_once_with()
+
+    def test_portable_user_files_only_including_legacy_import(self):
+        allowed = {self.example, Path('Custom Dictionary.txt'), Path('Profile 2/Bookmarks'),
+                   Path('bookmarkbackups/bookmarks-2026.jsonlz4'), Path('persdict.dat')}
+        private = {Path('Default/Network/Cookies'), Path('Login Data'), Path('Local State'),
+                   Path('Default/Local Storage/data'), Path('Default/Sessions/session_1'),
+                   Path('Profile 2/Preferences'), Path('bookmarkbackups/other.dat')}
+        for name in (allowed | private) - {self.example}:
+            path = self.folder / name
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_bytes(b'fixture')
+        packed, info = self.pack()
+        with zipfile.ZipFile(packed) as zf:
+            files = {Path(x.filename).relative_to('data') for x in zf.infolist()
+                     if not x.is_dir() and x.filename.startswith('data/')}
+        self.assertEqual(files, allowed)
+        self.assertEqual(info['files'], len(allowed))
+        legacy = archive.pack(self.folder, self.out, info, progress, keep_going)
+        restored = transfer.Restore(self.state).restore(legacy, archive.inspect_zip(legacy), progress, keep_going)
+        self.assertEqual({p.relative_to(restored) for p in restored.rglob('*') if p.is_file()}, allowed)
 
     def test_empty_directory_created_by_api(self):
         path, info = self.pack()

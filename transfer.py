@@ -13,6 +13,21 @@ import archive_engine as archive
 from gpm_api import Discovery, Profile, discover, folder_for
 
 
+def portable_entry(parts, directory):
+    """Only known portable user files, never browser login or website state."""
+    names = tuple(part.casefold() for part in parts)
+    if not names:
+        return directory
+    if names[0] == 'default' or re.fullmatch(r'profile [0-9]+', names[0]):
+        names = names[1:]
+    if directory:
+        return not names or names == ('bookmarkbackups',)
+    if len(names) == 1:
+        return names[0] in ('bookmarks', 'bookmarks.bak', 'custom dictionary.txt', 'persdict.dat')
+    return (len(names) == 2 and names[0] == 'bookmarkbackups'
+            and names[1].startswith('bookmarks-') and names[1].endswith(('.jsonlz4', '.json')))
+
+
 def busy_folders() -> set[Path]:
     """Identify data directories in use without closing applications."""
     result = set()
@@ -60,9 +75,10 @@ def archive_profile(profile: Profile, state: Discovery, output: Path, progress, 
         raise ValueError('Profile đang mở. Hãy đóng trong GPM rồi thử lại.')
     dest = output.resolve()
     if state.root and dest.is_relative_to(state.root.resolve()):
-        raise ValueError('Hãy lưu ZIP bên ngoài thư mục dữ liệu GPM.')
+        raise ValueError('Hãy lưu gói bên ngoài thư mục dữ liệu GPM.')
     return archive.pack(src, dest, dict(name=profile.name, browser=profile.browser,
-                                       version=profile.version, group=profile.group), progress, cancelled)
+                                       version=profile.version, group=profile.group), progress, cancelled,
+                        include=portable_entry)
 
 
 def _create(port: int, name: str, info: dict) -> Profile:
@@ -136,7 +152,7 @@ class Restore:
         name = new_name(info['name'], self.names)
         # Verify the archive before issuing the only modifying API call.
         with tempfile.TemporaryDirectory(dir=self.root, prefix='.gpm-transfer-') as staging:
-            ready = archive.extract(path, Path(staging), progress, cancelled)
+            ready = archive.extract(path, Path(staging), progress, cancelled, include=portable_entry)
             if cancelled():
                 raise archive.Cancelled()
             p = _create(self.port, name, info)
@@ -169,6 +185,6 @@ class Restore:
                         target.mkdir()
                     raise
             except (ValueError, OSError) as exc:
-                raise RuntimeError(f'GPM đã tạo “{name}” nhưng chưa nhận dữ liệu. {exc} ZIP gốc vẫn còn.') from exc
+                raise RuntimeError(f'GPM đã tạo “{name}” nhưng chưa nhận dữ liệu. {exc} Gói gốc vẫn còn.') from exc
         return target
 

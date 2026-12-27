@@ -1,52 +1,75 @@
 GPM Transfer  |  Chuyển profile giữa hai máy Windows
 
-Chạy GPM-Transfer.exe trên cả hai máy. Hãy thử với một profile trước và
-giữ bản gốc cho đến khi bạn đã mở và kiểm tra xong trên máy đích.
+Ứng dụng chuyển tên, nhóm, loại và phiên bản trình duyệt, dấu trang Chromium
+hoặc bản sao dấu trang Firefox và từ điển cá nhân nếu có. Bạn cần đăng nhập
+lại và đặt lại proxy trên máy đích. Gói không gồm cookie, mật khẩu, phiên đăng
+nhập, tiện ích hoặc dữ liệu trang web. Hãy giữ bản gốc đến khi kiểm tra xong.
 
-MÁY NGUỒN  •  Nén profile
+KẾT NỐI HAI MÁY
 
-1. Mở GPM-Login v4 rồi chạy GPM-Transfer.exe. Ứng dụng tự tìm cổng API v3
-   và thư mục lưu profile trên máy.
-2. Đóng các cửa sổ trình duyệt của những profile cần chuyển. Giữ GPM-Login
-   đang chạy rồi bấm “Tải lại”.
-3. Trong “Nén profile”, tìm theo tên hoặc lọc theo nhóm và tích chọn profile.
-4. Chọn nơi lưu bên ngoài thư mục dữ liệu GPM rồi bấm “Nén đã chọn”.
-   Mỗi profile có một tệp riêng, chẳng hạn US-166-1.zip.
-5. Chép tệp ZIP và GPM-Transfer.exe sang máy đích qua thiết bị hoặc kênh
-   đáng tin cậy. ZIP chứa dữ liệu riêng tư và không được mã hóa.
+1. Tạo một thư mục dành riêng cho nhóm. Dùng Google Drive, OneDrive hoặc
+   Dropbox để đồng bộ thư mục này trên hai máy với quyền đọc và ghi.
+   Đường dẫn trên mỗi máy có thể khác nhau. Không chọn thư mục dữ liệu GPM.
+2. Mở “Gửi / nhận” trên cả hai máy. Bấm “Chọn thư mục”, chọn thư mục chung,
+   nhập tên dễ nhận biết cho từng máy rồi bấm “Kết nối”.
+3. Chờ đồng bộ hoặc bấm “Làm mới”. Tên và mã của các máy đang mở tool sẽ
+   hiện trong “Gửi tệp”. Đối chiếu mã trực tiếp với người nhận trước khi gửi.
 
-MÁY ĐÍCH  •  Giải nén
+Ứng dụng nhớ kết nối cho lần mở sau. Bấm “Ngắt kết nối” để dừng chia sẻ
+trạng thái hoặc đổi thư mục. Máy báo trạng thái mỗi 30 giây. Nếu bị mất mạng
+hoặc tắt đột ngột, máy có thể còn hiện đến 2 phút. Hãy để đồng hồ hai máy
+đồng bộ và bảo đảm dịch vụ lưu trữ đang chạy.
 
-Trong “Giải nén”, bấm “Thêm ZIP” hoặc kéo thả tệp ZIP vào cửa sổ.
-Chỉ dùng tệp do GPM Transfer tạo và có nguồn gốc đáng tin cậy.
+MÁY GỬI
 
-• “Tạo profile mới trong GPM” để dùng profile trên máy đích. Mở GPM-Login,
-  kiểm tra máy có phiên bản trình duyệt phù hợp và bấm “Tải lại” trong
-  GPM Transfer. Nếu trùng tên, ứng dụng thêm số vào tên mới, ví dụ (2).
-  Chờ hoàn tất rồi mở profile mới trong GPM để kiểm tra.
+1. Mở GPM-Login, đóng trình duyệt của những profile cần chuyển rồi bấm
+   “Tải lại” trong GPM Transfer. Tìm theo tên hoặc lọc theo nhóm.
+2. Tích các profile hoặc bấm “Chọn tất cả” để chọn kết quả đang hiển thị.
+   Mục đã chọn vẫn được giữ khi đổi bộ lọc. Kiểm tra số “Đã chọn”.
+3. Chọn “Gộp 1 tệp RAR” hoặc “Gộp 1 tệp ZIP”. Máy tạo RAR cần WinRAR.
+   Chọn nơi lưu riêng ngoài thư mục chung và thư mục GPM. Bấm “Nén đã chọn”.
+   Dù chọn 30 hay 100 profile, bạn chỉ cần gửi một tệp. Không tách gói bằng tay.
+4. Mở “Gửi / nhận”. Tệp vừa nén được chọn sẵn. Chọn máy nhận, bấm “Gửi tệp”,
+   kiểm tra tên và mã máy rồi xác nhận. Chờ ứng dụng đồng bộ tải lên xong.
 
-• “Giải nén ra thư mục” để lấy dữ liệu vào một thư mục riêng. Cách này
-  chạy ngoại tuyến, không cần mở GPM và không thêm profile vào danh sách GPM.
+MÁY NHẬN
 
-CẬP NHẬT VÀ GIẤY PHÉP
+1. Mở “Gửi / nhận” rồi chọn “Hộp thư đến”. Kiểm tra mã máy gửi, chọn gói,
+   bấm “Chọn nơi lưu” và chọn thư mục riêng trên máy. Bấm “Lưu về máy”.
+2. Bấm “Mở Giải nén”. Bạn cũng có thể kéo thả RAR hoặc ZIP của GPM Transfer
+   vào cửa sổ chính. Máy nhận không cần cài WinRAR. Chỉ mở gói đáng tin cậy.
+3. Mọi profile trong gói được tích sẵn. Bỏ chọn các mục không cần nhập.
+4. Khi đã kết nối GPM và xác định được thư mục, ứng dụng chọn sẵn “Tạo profile
+   mới trong GPM”. Kiểm tra đường dẫn rồi bấm “Tạo trong GPM” và xác nhận.
+   GPM đăng ký từng profile và cấp thư mục mới. Tên trùng được thêm số.
+   Bấm “Tải lại” để xem kết quả. Không ghi đè hoặc chép thủ công lên profile cũ.
 
-Ứng dụng tự kiểm tra bản phát hành ổn định mới trên GitHub mỗi 6 giờ. Trong
-Thiết lập, bạn có thể tắt tùy chọn tự động tải bản mới. Khi có bản mới, hãy
-bấm nút “Cập nhật” ở cuối cửa sổ để xem và cài đặt. Ứng dụng kiểm tra SHA-256
-trước khi thay tệp và tự khôi phục nếu bản mới không khởi động được.
+“Giải nén ra thư mục” lưu dữ liệu và thông tin gpm-transfer.json riêng cho
+mỗi profile. Chế độ này dùng được khi ngoại tuyến và không đăng ký vào GPM.
+ZIP cũ của GPM Transfer chỉ được nhập các mục hỗ trợ. Nếu gói cũ có dữ liệu
+khác, hãy nén lại bằng bản mới trước khi dùng “Gửi / nhận”.
 
-Mục “Giấy phép thư viện” trong Thiết lập mở thông báo giấy phép của các thư
-viện đi kèm.
+BẢO MẬT VÀ DUNG LƯỢNG
 
-NẾU GẶP SỰ CỐ
+• Tệp RAR hoặc ZIP gốc và bản đã lưu về máy chưa được mã hóa. Giữ tại thư
+  mục riêng. “Gửi / nhận” mã hóa trước khi ghi vào thư mục đồng bộ. Chỉ
+  tài khoản Windows đã kết nối trên máy nhận có khóa riêng tương ứng.
+• Mỗi lần gửi tạo một cặp tệp .gpmmsg và .gpmdata trong GPM-Transfer-v1.
+  Chúng vẫn ở đó sau khi nhận. Để dọn dung lượng, sau khi xác nhận đã nhận
+  đủ, có thể xóa cặp có cùng mã gói ở cuối tên. Giữ nguyên tệp của máy khác.
+• Khi nén RAR, cần chỗ trống cho các ZIP tạm và RAR cuối. Khi giải nén,
+  ứng dụng kiểm tra toàn bộ gói trước khi nhập. Có thể bấm “Dừng” an toàn.
 
-• Không tìm thấy API hoặc thư mục? Trong GPM-Login, xem cổng ở “Tài liệu API”
-  và đường dẫn lưu profile ở “Cài đặt”. Vào “Thiết lập” của GPM Transfer,
-  nhập cổng, chọn thư mục chứa profile_data.db rồi bấm “Tải lại”.
-• Nếu thư mục GPM vừa tạo đã có dữ liệu, ứng dụng dừng để tránh ghi đè.
-  Tệp ZIP vẫn còn. Kiểm tra danh sách GPM trước khi thử lại.
-• Hãy kiểm tra lại proxy và cấu hình nâng cao. Thiết lập lưu ngoài thư mục
-  profile hoặc gắn với máy cũ có thể không chuyển theo. Một số trang web
-  có thể yêu cầu đăng nhập lại.
-• Nếu dùng “Export profiles” của GPM-Login, hãy dùng “Import” trong chính
-  GPM-Login để nhập tệp đó. Hai ứng dụng dùng định dạng ZIP riêng.
+CẬP NHẬT VÀ XỬ LÝ SỰ CỐ
+
+• Bản EXE tự kiểm tra GitHub một lần mỗi khi mở, tải bản ổn định mới, kiểm
+  tra SHA-256 rồi cài khi đóng. Bấm nút phiên bản để kiểm tra thủ công hoặc
+  cài ngay và mở lại. Vào “Thiết lập” để tắt tự động hoặc xem giấy phép.
+• Chưa thấy máy hoặc tệp gửi đến? Kiểm tra quyền thư mục, dung lượng trống
+  và trạng thái đồng bộ trên cả hai máy. Đợi tải xong rồi bấm “Làm mới”.
+• Nếu chưa kết nối được GPM, xem cổng ở “Tài liệu API” và thư mục ở “Cài đặt”
+  trong GPM-Login. Trong “Thiết lập” của tool, nhập cổng và chọn thư mục chứa
+  profile_data.db. Kiểm tra phiên bản trình duyệt trên máy đích.
+• Nếu GPM đã tạo profile nhưng thư mục mới có sẵn dữ liệu, ứng dụng dừng để
+  tránh ghi đè. Kiểm tra “Xem kết quả” và danh sách GPM trước khi thử lại.
+• Tệp “Export profiles” của GPM-Login dùng chức năng “Import” của GPM-Login.

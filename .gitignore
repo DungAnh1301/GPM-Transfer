@@ -29,6 +29,11 @@ desktop.ini
 *.pem
 *.pfx
 *.key
+*.dpapi
+*.gpmdata
+*.gpmmsg
+GPM-Transfer-v1/
+.gpm-*/
 .env*
 /Profiles/
 /ZIP/
