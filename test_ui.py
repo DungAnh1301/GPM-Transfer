@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 os.environ['QT_QPA_PLATFORM']='offscreen'
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QSettings, Qt, QUrl
 from PySide6.QtTest import QTest
 import rar_bundle
 import transfer
@@ -105,7 +105,21 @@ class UITest(unittest.TestCase):
         self.assertEqual(w.last_package, package)
         self.assertEqual(w.progress.value(), 1000)
         self.assertEqual(len(w.pack.selected()),0)
+        self.assertTrue(w.package_bar.isVisible())
+        self.assertEqual(w.package_name.text(), package.name)
+        self.screenshot(kind+'-ready')
+        with patch('main.select_in_explorer', return_value=True) as reveal:
+            w.reveal_btn.click()
+            reveal.assert_called_once_with(package)
+        with patch('main.QApplication.clipboard') as clipboard:
+            cb = clipboard.return_value
+            cb.mimeData.side_effect = lambda: cb.setMimeData.call_args.args[0]
+            w.copy_btn.click()
+            cb.setMimeData.assert_called_once()
+            self.assertEqual(cb.mimeData().urls(), [QUrl.fromLocalFile(str(package))])
+            self.assertIn('Ctrl+V', w.message.text())
         w.tabunpack.click()
+        self.assertFalse(w.package_bar.isVisible())
         self.assertEqual(w.action(), 'gpm')
         self.screenshot(kind+'-empty')
         w.add_files([package, package])
@@ -146,6 +160,50 @@ class UITest(unittest.TestCase):
 
     def test_zip_bundle(self):
         self.check_bundle('zip')
+
+    def test_result_actions_handle_moved_files_and_explorer_failure(self):
+        w = self.win
+        self.assertFalse(w.package_bar.isVisible())
+        folder = self.base/'Gói có dấu, khoảng trắng & ký tự #'
+        folder.mkdir()
+        package = folder/'Mẫu (2).zip'
+        package.write_bytes(b'example')
+        w.finished_transfer((1, 0, 1, ['OK'], package))
+        self.assertTrue(w.package_bar.isVisible())
+        with patch('main.select_in_explorer', side_effect=OSError), \
+                patch('main.QDesktopServices.openUrl', return_value=True) as open_folder:
+            w.reveal_btn.click()
+            open_folder.assert_called_once_with(QUrl.fromLocalFile(str(folder)))
+        w.pack.toggle(0)
+        self.assertFalse(w.package_bar.isVisible())
+        w.pack.toggle(0)
+        self.assertTrue(w.package_bar.isVisible())
+        package.unlink()
+        with patch('main.QApplication.clipboard') as clipboard:
+            w.copy_btn.click()
+            clipboard.assert_not_called()
+        self.assertIn('Không tìm thấy tệp', w.message.text())
+        self.assertFalse(w.package_bar.isVisible())
+        self.assertIsNone(w.last_package)
+
+    def test_previous_sync_settings_are_inert(self):
+        shared = self.base / 'unused'
+        shared.mkdir()
+        self.settings.setValue('cloudEnabled', True)
+        self.settings.setValue('cloudFolder', str(shared))
+        self.settings.setValue('autoUpdates', False)
+        other = MainWindow(True, self.settings)
+        self.addCleanup(other.close)
+        other.show()
+        self.app.processEvents()
+        deadline = time.monotonic() + 5
+        while other.worker and time.monotonic() < deadline:
+            self.app.processEvents()
+            time.sleep(0.005)
+        self.assertIsNone(other.worker)
+        self.assertFalse(hasattr(other, 'cloud'))
+        self.assertFalse(hasattr(other, 'cloud_btn'))
+        self.assertEqual(list(shared.iterdir()), [])
 
     @unittest.skipUnless(rar_bundle.can_create(), 'Creating RAR requires WinRAR')
     def test_rar_bundle(self):

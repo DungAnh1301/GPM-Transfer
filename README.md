@@ -1,35 +1,34 @@
-# GPM Transfer
+# GPM Transfer 1.2.0
 
-Ứng dụng Windows 10/11 x64 để chuyển thông tin profile GPM-Login, dấu trang và từ điển cá nhân giữa các máy. Chọn nhiều profile để tạo **một tệp RAR hoặc ZIP**. Máy nhận có thể chọn một phần hoặc toàn bộ danh sách để nhập.
+Chọn nhiều profile GPM-Login trên Windows 10/11 x64, nén thành **một tệp RAR hoặc ZIP** rồi chuyển tệp sang máy khác. Máy nhận có thể nhập một phần hoặc toàn bộ gói. GPM Transfer không yêu cầu tài khoản hay ghép nối hai máy.
+
+> **Trước khi nâng từ 1.1.0**, nếu còn gói mã hóa cần giữ, hãy mở bản cũ và bấm **Lưu về máy** để lấy tệp RAR hoặc ZIP. Bản 1.2.0 chỉ mở RAR và ZIP của GPM Transfer.
 
 ## Cài đặt
 
-Tải [bộ cài Windows](https://github.com/DungAnh1301/GPM-Transfer/releases/latest/download/GPM-Transfer-Setup.exe) từ [GitHub Releases](https://github.com/DungAnh1301/GPM-Transfer/releases/latest). Bộ cài tạo lối tắt trên Desktop và menu Start cho tài khoản hiện tại, không cần quyền quản trị. Có thể chạy trực tiếp bản `GPM-Transfer.exe`. Nhấn **F1** trong ứng dụng để xem [hướng dẫn chi tiết](HUONG_DAN.txt).
+Tải [bộ cài Windows](https://github.com/DungAnh1301/GPM-Transfer/releases/latest/download/GPM-Transfer-Setup.exe) hoặc [bản chạy trực tiếp](https://github.com/DungAnh1301/GPM-Transfer/releases/latest/download/GPM-Transfer.exe). Bộ cài tạo lối tắt trên Desktop và menu Start cho người dùng hiện tại, không cần quyền quản trị. Nhấn **F1** để xem [hướng dẫn sử dụng](HUONG_DAN.txt).
 
-## Chuyển giữa hai máy
+## Chuyển profile
 
-1. Trên cả hai máy, mở **Gửi / nhận**, chọn cùng một thư mục đã đồng bộ bằng Google Drive, OneDrive hoặc Dropbox, đặt tên máy rồi bấm **Kết nối**. Cả hai máy cần quyền đọc và ghi. Chọn thư mục riêng cho nhóm, tách khỏi dữ liệu GPM.
-2. Trên máy gửi, mở GPM-Login, đóng các trình duyệt cần chuyển, bấm **Tải lại** rồi chọn profile. Chọn **Gộp 1 tệp RAR** và bấm **Nén đã chọn**. Nếu máy gửi thiếu WinRAR, dùng **Gộp 1 tệp ZIP**. Máy nhận đọc được gói do ứng dụng tạo mà không cần WinRAR.
-3. Bấm **Gửi / nhận**, chọn máy, đối chiếu mã thiết bị với máy nhận rồi bấm **Gửi tệp**. Gói vừa nén được chọn sẵn. Chờ ứng dụng đồng bộ chuyển xong dữ liệu.
-4. Trên máy nhận, vào **Hộp thư đến**, kiểm tra mã máy gửi, chọn gói và nơi lưu riêng, bấm **Lưu về máy** rồi chọn **Mở Giải nén**. Chọn những profile cần nhập và xác nhận **Tạo trong GPM**. Có thể giải nén ra thư mục riêng khi ngoại tuyến.
+1. **Nén trên máy gửi.** Mở GPM-Login và đóng trình duyệt của các profile cần chuyển. Trong GPM Transfer, bấm **Tải lại**, chọn profile, định dạng và nơi lưu ngoài thư mục dữ liệu GPM. Bấm **Nén đã chọn**. Chọn ZIP nếu máy gửi chưa cài WinRAR.
+2. **Chuyển tệp.** Bấm **Sao chép tệp** rồi nhấn **Ctrl+V** trong ứng dụng hỗ trợ dán tệp. Hoặc bấm **Hiện tệp đã nén** để mở File Explorer với gói đã chọn sẵn. Chuyển nguyên gói qua kênh riêng hoặc USB.
+3. **Nhập trên máy nhận.** Mở GPM-Login và GPM Transfer. Kéo thả gói vào cửa sổ hoặc vào **Giải nén** và bấm **Thêm tệp**. Bỏ chọn các profile không cần, chọn **Tạo profile mới trong GPM** rồi bấm **Tạo trong GPM**. Máy nhận không cần WinRAR.
 
-GPM Transfer đăng ký profile mới qua API GPM và dùng thư mục do GPM cấp. Tên trùng được thêm số. Công cụ giữ nguyên profile cũ. Hãy giữ bản gốc đến khi kiểm tra xong kết quả.
+GPM cấp thư mục mới cho mỗi profile. Tên trùng được thêm số. Giữ bản gốc đến khi kiểm tra xong. Nếu chỉ cần lấy tệp, chọn **Giải nén ra thư mục**. Chế độ này hoạt động ngoại tuyến, không thêm profile vào GPM.
 
-## Phạm vi dữ liệu và quyền riêng tư
+## Dữ liệu và giới hạn
 
-- Gói chứa tên, nhóm, loại và phiên bản trình duyệt, dấu trang Chromium hoặc bản sao dấu trang Firefox và từ điển cá nhân nếu có. Cookie, mật khẩu, phiên đăng nhập, proxy, tiện ích và các dữ liệu trang web không đi theo. Cần đăng nhập lại và kiểm tra cấu hình trên máy đích. Với ZIP cũ của GPM Transfer, ứng dụng cũng chỉ nhập những mục được hỗ trợ.
-- RAR và ZIP trên máy chưa mã hóa. Chỉ giữ chúng ở nơi riêng tư. Bên trong gói là danh mục và các ZIP thành phần. Công cụ kiểm tra CRC và SHA-256 của các thành phần trước khi nhập.
-- **Gửi / nhận** dùng ứng dụng đồng bộ đã cài trên máy. Tên và mã máy hiển thị cho nhóm. Trạng thái được làm mới mỗi 30 giây và hết hạn sau 2 phút nếu máy ngừng báo. Không cần quét mạng hoặc cung cấp mật khẩu dịch vụ cho GPM Transfer.
-- Tên tệp và nội dung gói được mã hóa cho máy nhận trước khi ghi vào thư mục chung. Khóa riêng của ứng dụng được bảo vệ bằng Windows DPAPI theo tài khoản hiện tại. Hãy đối chiếu mã máy qua kênh tin cậy. Người có quyền truy cập thư mục vẫn có thể thấy trạng thái máy, kích thước và thời gian truyền.
-- Bản mã hóa vẫn ở thư mục chung sau khi nhận. Xem hướng dẫn F1 để quản lý dung lượng. Tệp người dùng và khóa thiết bị không được đưa vào bản phát hành GitHub.
+- Gói gồm tên, nhóm, loại và phiên bản trình duyệt, dấu trang Chromium hoặc bản sao lưu dấu trang Firefox và từ điển cá nhân nếu có.
+- Ứng dụng không chuyển cookie, mật khẩu, phiên đăng nhập, proxy, tiện ích hay dữ liệu trang web. Cần đăng nhập lại và đặt lại proxy trên máy nhận. Với ZIP cũ, ứng dụng cũng chỉ nhập các mục được hỗ trợ.
+- **RAR và ZIP không được mã hóa.** Chỉ mở gói từ nguồn tin cậy và giữ tệp ở nơi riêng tư. Ứng dụng kiểm tra CRC và SHA-256 của các ZIP thành phần trước khi nhập. Khi tạo RAR, cần chỗ trống cho cả các ZIP tạm và gói cuối.
 
 ## Cập nhật
 
-Bản EXE kiểm tra GitHub **một lần khi mở** nếu đã bật cập nhật tự động. Khi có bản ổn định mới, ứng dụng tải tệp về, đối chiếu SHA-256 và cài khi đóng. Có thể bấm nút phiên bản để kiểm tra thủ công hoặc cài và mở lại ngay. Tắt tự động trong **Thiết lập**.
+Nếu bật cập nhật tự động trong **Thiết lập**, bản EXE kiểm tra GitHub một lần mỗi khi mở. Ứng dụng tải bản ổn định mới, đối chiếu SHA-256 và cài khi đóng. Bấm nút phiên bản để kiểm tra thủ công hoặc cài ngay và mở lại.
 
 ## Dựng và kiểm thử
 
-Dùng Windows x64, Python 3.13 và PowerShell. WinRAR trên máy dựng cho phép chạy thêm các bài kiểm thử RAR thật.
+Dùng Windows x64, Python 3.13 và PowerShell 7. Cài WinRAR nếu muốn chạy các bài kiểm thử tạo RAR thật.
 
 ```powershell
 py -3.13 -m venv .venv
@@ -37,10 +36,12 @@ py -3.13 -m venv .venv
 python -m pip install -r requirements-build.txt
 python -X utf8 -m unittest discover -v
 pwsh -File .\build.ps1
+$test = Start-Process .\dist\GPM-Transfer.exe -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
+if ($test.ExitCode -ne 0) { throw 'Kiểm tra EXE thất bại.' }
 ```
 
-Kết quả trong `dist` gồm bản portable và bộ cài. Dùng `-PortableOnly` nếu chỉ cần bản portable. Tham số `--self-test` kiểm tra giao diện, tài nguyên và gửi nhận mã hóa trong thư mục tạm bằng dữ liệu giả, không kết nối dịch vụ đồng bộ hoặc GPM-Login.
+Thư mục `dist` chứa bản chạy trực tiếp và bộ cài. Dùng `-PortableOnly` để chỉ dựng bản chạy trực tiếp. Tham số `--self-test` kiểm tra giao diện và tệp cục bộ bằng dữ liệu thử, không kết nối GPM-Login hay truy cập bộ nhớ tạm của người dùng.
 
 ## Giấy phép
 
-Mã nguồn dự án dùng MIT. Xem [thông báo giấy phép thư viện](THIRD_PARTY_NOTICES.txt). WinRAR do người dùng cài riêng và không nằm trong bộ cài.
+Mã nguồn dùng [giấy phép MIT](LICENSE). Xem [thông báo giấy phép thư viện](THIRD_PARTY_NOTICES.txt). Người dùng cài WinRAR riêng nếu cần tạo RAR.

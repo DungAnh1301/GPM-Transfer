@@ -25,8 +25,6 @@ info = vi.VSVersionInfo(
 
 a = Analysis(
     ['main.py'],
-    # Loaded by cryptography's compiled backend, outside Python's import graph.
-    hiddenimports=['_cffi_backend'],
     datas=[('HUONG_DAN.txt', '.'), ('THIRD_PARTY_NOTICES.txt', '.'), (str(assets / 'UpdateHelper.exe'), '.')],
     excludes=['PyQt5', 'PyQt6', 'tkinter', 'numpy', 'PySide6.QtWebEngineCore', 'PySide6.QtQml',
               'PySide6.QtQuick', 'PySide6.QtTest', 'IPython', 'matplotlib', 'scipy', 'pandas'],

@@ -20,7 +20,7 @@ ART = {
     'zip': '<path d="M13 3H5v18h14V9z M13 3v6h6 M9 4v1m1 2v1m-1 2v1m1 2v1m-2 2h3v2H8z"/>',
     'chrome': '<circle cx="12" cy="12" r="10" fill="#232c3e" stroke="none"/><g stroke="none"><path fill="#ec645b" d="M3.35 7a10 10 0 0 1 17.3 0H12a5 5 0 0 0-4.33 7.5Z"/><path fill="#ebc250" d="M20.65 7A10 10 0 0 1 12 22l4.33-7.5A5 5 0 0 0 12 7Z"/><path fill="#48b582" d="M12 22A10 10 0 0 1 3.35 7l4.32 7.5a5 5 0 0 0 8.66 0Z"/><circle cx="12" cy="12" r="4" fill="#629cfd" stroke="#d6eaff" stroke-width="1.15"/></g>',
     'browser': '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
-    'cloud': '<path d="M7 18H6a4 4 0 1 1 .4-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9h-1M12 21v-9m-3 3 3-3 3 3"/>',
+    'copy': '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/>',
     'help': '<circle cx="12" cy="12" r="9"/><path d="M9.4 9a2.7 2.7 0 1 1 4.3 2.2Q12 12 12 14 m0 2.6v.2"/>',
 }
 
@@ -139,6 +139,7 @@ QLabel#droptitle { font-size:18px; font-weight:600; }
 QLabel#info { color:#99b2ce; font-size:13px; }
 QFrame#rule { background:#2b3548; max-height:1px; min-height:1px; }
 QFrame#panel { border:1px solid #303b50; background:#171e2c; border-radius:6px; }
+QFrame#result { background:#142c2e; border:1px solid #23504c; border-radius:7px; }
 QFrame#tabs { background:#192335; border-radius:8px; }
 QPushButton, QComboBox, QLineEdit { padding:0 11px; border:1px solid #374358; border-radius:6px; background:#1d2738; min-height:32px; }
 QPushButton { font-weight: 500; }

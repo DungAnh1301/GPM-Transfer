@@ -8,7 +8,7 @@ from pathlib import Path
 from threading import Event, Thread
 from queue import SimpleQueue
 
-from PySide6.QtCore import Qt, QThread, Signal, QSettings, QTimer, QUrl, QStandardPaths
+from PySide6.QtCore import Qt, QThread, Signal, QSettings, QTimer, QUrl, QStandardPaths, QMimeData
 from PySide6.QtGui import QDesktopServices, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QFrame, QButtonGroup,
     QStackedWidget, QLineEdit, QProgressBar, QFileDialog, QMessageBox, QDialog)
@@ -18,12 +18,31 @@ import transfer
 import updater
 import profile_bundle
 import rar_bundle
-from cloud_sync import CloudController
-from cloud_ui import CloudDialog
 from app_version import VERSION
 from gpm_api import discover
 from theme import icon, STYLE, ACCENT, DropDown
 from widgets import Grid, Entry, Settings, Notes, label, hbox, vbox, btn, pick_dir, pretty_bytes
+
+
+def select_in_explorer(path):
+    """Select an existing file using the Windows shell, without opening the archive."""
+    if os.name != 'nt':
+        return False
+    import ctypes
+    shell = ctypes.WinDLL('shell32')
+    create = shell.ILCreateFromPathW
+    create.argtypes = [ctypes.c_wchar_p]
+    create.restype = ctypes.c_void_p
+    pidl = create(str(path))
+    if not pidl:
+        return False
+    try:
+        select = shell.SHOpenFolderAndSelectItems
+        select.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint]
+        select.restype = ctypes.c_long
+        return select(pidl, 0, None, 0) == 0
+    finally:
+        ctypes.windll.ole32.CoTaskMemFree(ctypes.c_void_p(pidl))
 
 
 class Worker(QThread):
@@ -172,7 +191,6 @@ class MainWindow(QMainWindow):
         self.last_package = None
         self.mode_chosen = False
         self.prefs = prefs if prefs is not None else QSettings('GPM Transfer','Desktop')
-        self.cloud = CloudController(self, self.prefs, start=start)
         self.port = self.prefs.value('port','',str) or ''
         self.root = self.prefs.value('root','',str) or ''
         self.initializing=True
@@ -212,15 +230,12 @@ class MainWindow(QMainWindow):
             self.format_box.setCurrentIndex(1)
             self.format_box.setToolTip('Cài WinRAR trên máy gửi nếu muốn tạo RAR.')
         self.format_box.currentIndexChanged.connect(self.update_ui)
-        self.cloud_btn = btn('Gửi / nhận', self.open_cloud, 'cloud')
-        self.cloud_btn.setToolTip('Chuyển gói qua thư mục chung đã đồng bộ trên hai máy')
-        self.cloud.changed.connect(self.cloud_status)
         tabs_frame=QFrame()
         tabs_frame.setObjectName('tabs')
         tabs_row=hbox(self.tabpack,self.tabunpack,gap=2)
         tabs_row.setContentsMargins(3,3,3,3)
         tabs_frame.setLayout(tabs_row)
-        col.addLayout(hbox(tabs_frame, self.cloud_btn, 1, self.storage, self.format_box, gap=8))
+        col.addLayout(hbox(tabs_frame, 1, self.storage, self.format_box, gap=8))
         self.pages=QStackedWidget()
         col.addWidget(self.pages,1)
         self.pack=Grid()
@@ -254,7 +269,7 @@ class MainWindow(QMainWindow):
         self.mode.activated.connect(self.choose_mode)
         self.mode.currentIndexChanged.connect(self.update_ui)
         self.controls=[self.tabpack,self.tabunpack,self.search,self.group,self.reload,self.settings,
-                       self.add_btn,self.remove_btn,self.clear_files,self.mode,self.cloud_btn,self.format_box]
+                       self.add_btn,self.remove_btn,self.clear_files,self.mode,self.format_box]
         self.empty_titles=[]
         self.empty_texts=[]
         self.stacks=[]
@@ -289,7 +304,7 @@ class MainWindow(QMainWindow):
                 mark.setAlignment(Qt.AlignCenter)
                 filler.addWidget(mark,0,Qt.AlignCenter)
             title=label('Thêm gói RAR hoặc ZIP' if n else 'Đang tìm GPM-Login…','droptitle')
-            desc=label('Kéo thả gói do GPM Transfer tạo vào đây hoặc mở Gửi / nhận.' if n else 'Ứng dụng đang tìm cổng API và thư mục lưu profile.','dim',True)
+            desc=label('Kéo thả tệp do GPM Transfer tạo vào đây để chọn profile cần nhập.' if n else 'Ứng dụng đang tìm cổng API và thư mục lưu profile.','dim',True)
             for w in (title,desc):
                 w.setAlignment(Qt.AlignCenter)
                 filler.addWidget(w)
@@ -323,6 +338,18 @@ class MainWindow(QMainWindow):
         col.addLayout(hbox(self.place,(self.path,1),self.pick,self.open_btn,self.count,self.go,self.stop_btn,gap=8))
         self.hint=label('','dim',True)
         col.addWidget(self.hint)
+        self.package_bar = QFrame()
+        self.package_bar.setObjectName('result')
+        self.package_name = label('', 'strong')
+        self.package_name.setMinimumWidth(80)
+        self.reveal_btn = btn('Hiện tệp đã nén', self.reveal_package, 'folder')
+        self.reveal_btn.setToolTip('Mở thư mục và chọn sẵn tệp vừa nén')
+        self.copy_btn = btn('Sao chép tệp', self.copy_package, 'copy', 'primary')
+        self.copy_btn.setToolTip('Sao chép tệp để dán bằng Ctrl+V vào thư mục hoặc ứng dụng khác')
+        bar = hbox((self.package_name,1),self.reveal_btn,self.copy_btn,gap=8)
+        bar.setContentsMargins(12,5,6,5)
+        self.package_bar.setLayout(bar)
+        col.addWidget(self.package_bar)
         self.progress=QProgressBar()
         self.progress.setRange(0,1000)
         self.progress.setValue(0)
@@ -360,13 +387,6 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0,self.connect_gpm)
             self.check_updates()
 
-    def cloud_status(self):
-        count = len(self.cloud.inbox)
-        self.cloud_btn.setText(' Gửi / nhận' + (f' ({count})' if count else ''))
-        self.cloud_btn.setToolTip(self.cloud.error or (
-            f'{len(self.cloud.peers)} máy khác đang mở tool  ·  {count} gói đến'
-            if self.cloud.enabled else 'Chọn thư mục chung đã đồng bộ trên hai máy'))
-
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if hasattr(self, 'pages'):
@@ -385,17 +405,45 @@ class MainWindow(QMainWindow):
         width = self.storage.maximumWidth() - metrics.horizontalAdvance(prefix) - 6
         self.storage.setText(prefix + metrics.elidedText(str(root), Qt.ElideMiddle, max(1, width)))
 
-    def open_cloud(self):
-        if self.worker:
+    def current_package(self):
+        path = self.last_package
+        if self.worker or not path or self.action() != 'pack':
+            return None
+        if not path.is_file() or path.is_symlink():
+            self.last_package = None
+            self.update_ui()
+            self.say('Không tìm thấy tệp vừa nén. Kiểm tra lại nơi lưu.')
+            return None
+        return path
+
+    def reveal_package(self):
+        path = self.current_package()
+        if not path:
             return
-        suggested = self.last_package if self.last_package and self.last_package.is_file() else None
-        dialog = CloudDialog(self, self.cloud, suggested)
-        paths = []
-        dialog.received.connect(lambda path: paths.append(Path(path)))
-        dialog.exec()
-        dialog.deleteLater()
-        if paths:
-            self.add_files(paths)
+        try:
+            if select_in_explorer(path):
+                return
+        except (AttributeError, OSError):
+            pass
+        if QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent))):
+            self.say(f'Tìm tệp {path.name} trong thư mục vừa mở.')
+        else:
+            self.say('Không mở được thư mục. Bấm Xem kết quả để xem đường dẫn.')
+
+    def copy_package(self):
+        path = self.current_package()
+        if not path:
+            return
+        urls = [QUrl.fromLocalFile(str(path))]
+        data = QMimeData()
+        data.setUrls(urls)
+        clipboard = QApplication.clipboard()
+        clipboard.setMimeData(data)
+        saved = clipboard.mimeData()
+        if saved is not None and saved.urls() == urls:
+            self.say('Đã sao chép tệp. Nhấn Ctrl+V ở nơi bạn muốn dán.')
+        else:
+            self.say('Chưa sao chép được. Bấm Hiện tệp đã nén để chọn tệp.')
 
     def choose_mode(self, *_):
         self.mode_chosen = True
@@ -528,6 +576,9 @@ class MainWindow(QMainWindow):
                 self.empty_titles[0].setText('Không có kết quả')
                 self.empty_texts[0].setText('Thử tên khác hoặc chọn Tất cả nhóm.')
         self.format_box.setVisible(n == 0)
+        show_package = n == 0 and self.last_package is not None and not busy and not selected
+        self.package_bar.setVisible(show_package)
+        self.hint.setVisible(not show_package)
         self.update_storage()
         self.go.setText({'pack':'  Nén đã chọn','unpack':'  Giải nén','gpm':'  Tạo trong GPM'}[a])
         self.go.setIcon(icon('pack' if not n else 'unpack','#0d2d27'))
@@ -687,7 +738,6 @@ class MainWindow(QMainWindow):
     def loaded(self,result):
         self.state,statuses=result
         s=self.state
-        self.cloud.set_gpm_root(s.root)
         if not self.mode_chosen:
             self.mode.setCurrentIndex(1 if s.root else 0)
         self.set_badge(True,f'●  GPM kết nối   ·   {s.port}')
@@ -800,9 +850,6 @@ class MainWindow(QMainWindow):
         if not output.is_absolute():
             self.warn('Hãy chọn đường dẫn đầy đủ đến thư mục đích.')
             return
-        if self.cloud.folder and output.resolve().is_relative_to(self.cloud.folder.resolve()):
-            self.warn('Hãy lưu bản gốc ngoài thư mục chung rồi dùng Gửi / nhận để chuyển có mã hóa.')
-            return
         if a=='gpm':
             if not self.state or not self.state.root:
                 self.warn('Chưa xác định được thư mục lưu profile của GPM.')
@@ -828,6 +875,8 @@ class MainWindow(QMainWindow):
         done,failed,total,self.report,package=result
         if package:
             self.last_package = package
+            self.package_name.setText(package.name)
+            self.package_name.setToolTip(str(package))
         self.progress.setValue(int(1000*(done+failed)/total))
         self.details.setEnabled(bool(self.report))
         remaining=total-done-failed
@@ -835,7 +884,7 @@ class MainWindow(QMainWindow):
         if failed:
             note+=f'  ·  {failed} lỗi. Xem kết quả để biết chi tiết.'
         if package:
-            note+=f'  ·  {package.name}  ·  Bấm Gửi / nhận để chuyển.'
+            note+='  ·  Tệp chưa mã hóa. Chỉ gửi qua kênh tin cậy.'
         if self.action()=='gpm' and done:
             note+='  ·  Bấm Tải lại để xem profile mới.'
         self.say(note)
@@ -850,7 +899,6 @@ class MainWindow(QMainWindow):
             self.stop()
             self.say('Đang kết thúc thao tác. Bạn có thể đóng cửa sổ khi hoàn tất.')
             return
-        self.cloud.shutdown()
         self.update_cancel.set()
         self.update_timer.stop()
         self.prefs.sync()
@@ -872,7 +920,6 @@ def create_app():
 def self_test():
     """Check the packaged GUI and bundled files without touching real profiles."""
     import tempfile
-    from cloud_sync import Mailbox, X25519PrivateKey
     os.environ['QT_QPA_PLATFORM'] = 'offscreen'
     app = create_app()
     with tempfile.TemporaryDirectory() as sandbox:
@@ -883,27 +930,23 @@ def self_test():
         window.switch(1)
         app.processEvents()
         valid = not window.grab().isNull() and window.pages.currentIndex() == 1
-        dialog = CloudDialog(window, window.cloud)
-        dialog.switch(1)
-        valid = valid and not dialog.grab().isNull() and not dialog.receive.isEnabled()
-        dialog.close()
-        window.close()
         for filename in ('HUONG_DAN.txt', 'THIRD_PARTY_NOTICES.txt', 'UpdateHelper.exe'):
             if getattr(sys, 'frozen', False) and not Path(__file__).with_name(filename).is_file():
                 return 2
         if not Path(updater.certifi.where()).is_file():
             return 3
-        # Exercise the bundled encryption backend using disposable keys and a local folder.
+        # Check the local archive and result controls without touching the clipboard.
         root = Path(sandbox)
-        shared = root / 'shared'
-        shared.mkdir()
-        sender, receiver = [Mailbox(shared, name, X25519PrivateKey.generate()) for name in ('A', 'B')]
-        source = root / 'sample.zip'
-        source.write_bytes(b'GPM Transfer self-test')
-        receiver.announce()
-        sender.send(source, sender.scan()[0][0], lambda *_: None, lambda: False)
-        saved = receiver.receive(receiver.scan()[1][0], root / 'received', lambda *_: None, lambda: False)
-        if saved.read_bytes() != source.read_bytes():
+        source = root / 'sample'
+        source.mkdir()
+        (source / 'Bookmarks').write_bytes(b'GPM Transfer self-test')
+        package = archive.pack(source, root / 'out', {'name':'Example'}, lambda *_: None, lambda: False)
+        window.switch(0)
+        window.finished_transfer((1, 0, 1, ['Example'], package))
+        app.processEvents()
+        valid = valid and window.copy_btn.isVisible() and window.reveal_btn.isVisible()
+        window.close()
+        if profile_bundle.inspect_file(package)[0]['files'] != 1:
             return 4
         return 0 if valid else 1
 

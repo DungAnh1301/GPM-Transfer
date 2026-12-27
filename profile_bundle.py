@@ -168,16 +168,14 @@ def inspect_file(path: Path) -> list[dict]:
         return metadata
 
 
-def _verify(zf, expected, progress, cancelled, for_sharing):
+def _verify(zf, expected, progress, cancelled):
     meta, entries = archive._inspect(zf, cancelled)
     if meta != expected:
         raise ValueError(_INVALID)
     # Check local headers and CRCs before the caller can import even the first profile.
     done = 0
-    for info, parts in entries:
+    for info, _ in entries:
         archive._check(cancelled)
-        if for_sharing and not transfer.portable_entry(parts, info.is_dir()):
-            raise ValueError('Gói có dữ liệu không dùng để chuyển máy. Hãy nén lại bằng phiên bản mới.')
         with zf.open(info) as src:
             remaining = info.file_size
             while remaining:
@@ -193,7 +191,7 @@ def _verify(zf, expected, progress, cancelled, for_sharing):
 
 
 @contextmanager
-def open_profiles(path: Path, expected: list[dict], staging_parent: Path, progress, cancelled, *, for_sharing=False):
+def open_profiles(path: Path, expected: list[dict], staging_parent: Path, progress, cancelled):
     """Yield clean, ordered ZIP paths for the lifetime of the context only."""
     with _read(path, cancelled) as (outer, records, metadata):
         if metadata != expected:
@@ -201,7 +199,7 @@ def open_profiles(path: Path, expected: list[dict], staging_parent: Path, progre
         total = len(metadata) * 1000
         progress(0, total)
         if records is None:
-            _verify(outer, metadata[0], _span(progress, 0, total, total), cancelled, for_sharing)
+            _verify(outer, metadata[0], _span(progress, 0, total, total), cancelled)
             progress(total, total)
             archive._check(cancelled)
             yield [(path, metadata[0])]
@@ -234,7 +232,7 @@ def open_profiles(path: Path, expected: list[dict], staging_parent: Path, progre
                 if digest != row['sha256']:
                     raise ValueError(f'Sai mã SHA-256 của profile thứ {index+1}. Hãy kiểm tra lại bản sao.')
                 with archive._open_read(member) as src, zipfile.ZipFile(src) as zf:
-                    _verify(zf, metadata[index], _span(progress, offset + 500 - first, 500, total), cancelled, for_sharing)
+                    _verify(zf, metadata[index], _span(progress, offset + 500 - first, 500, total), cancelled)
                 result.append((member, metadata[index]))
             progress(total, total)
             archive._check(cancelled)
